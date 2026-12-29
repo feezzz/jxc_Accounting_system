@@ -1,7 +1,7 @@
-import {useState,type ReactNode} from 'react'
-import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight} from 'lucide-react'
+import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
+import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight,ShoppingCart,PackagePlus,Wallet,Sparkles,BookOpen} from 'lucide-react'
 import {type Book,type Stock,type Row,type Kind,type Period,summary,money,kinds,searchKey,low,itemLabel,catName} from './ledger'
-import {Item,CategoryText,Picker,Empty,Modal} from './ui'
+import {Item,CategoryText,Picker,Empty,Modal,Segmented} from './ui'
 import {exportRows,exportStock} from './storage'
 
 function Pager({count,offset,change}:{count:number,offset:number,change:(o:number)=>void}){
@@ -9,8 +9,8 @@ function Pager({count,offset,change}:{count:number,offset:number,change:(o:numbe
     {Math.floor(offset/10)+1} / {Math.max(1,Math.ceil(count/10))}
     <button className="icon-btn" aria-label="下一页" disabled={offset+10>=count} onClick={()=>change(offset+10)}><ChevronRight size={16}/></button></div>
 }
-function Query({q,set,placeholder,focus=false}:{q:string,set:(v:string)=>void,placeholder:string,focus?:boolean}){
-  return <div className="input-search"><Search size={16}/><input data-focus={focus||undefined} type="search" placeholder={placeholder} value={q} onChange={e=>set(e.target.value)}/></div>
+function Query({q,set,placeholder,focus=false,onKeyDown}:{q:string,set:(v:string)=>void,placeholder:string,focus?:boolean,onKeyDown?:(e:React.KeyboardEvent<HTMLInputElement>)=>void}){
+  return <div className="input-search"><Search size={16}/><input data-focus={focus||undefined} type="search" placeholder={placeholder} value={q} onChange={e=>set(e.target.value)} onKeyDown={onKeyDown}/></div>
 }
 export function Stats({rows,show=true}:{rows:Row[],show?:boolean}){
   const totals=summary(rows)
@@ -27,11 +27,22 @@ export function ProfitDialog({rows,close,period,book}:{rows:Row[],close:()=>void
         <div><dt>减去已售成本</dt><dd>{money(t.costs,true)}</dd></div>
         <div><dt>减去费用支出</dt><dd>{money(t.fees,true)}</dd></div>
       </dl>
-      <div className="preview">净利润<b className={t.profit<0?'negative':'good'}>{money(t.profit,true)}</b></div>
+      <div className="preview" data-tone={t.profit<0?'warn':t.profit>0?'good':'info'}>
+        <span>净利润</span><b className={t.profit<0?'negative':'good'}>{money(t.profit,true)}</b>
+        {t.sales>0&&<div className="profit-meter">
+          <div className="meter-track" aria-hidden="true">
+            <i style={{flexGrow:t.costs}}/><i style={{flexGrow:t.fees}}/><i style={{flexGrow:Math.max(0,t.profit)}}/>
+          </div>
+          <div className="meter-key">
+            <span>成本 {money(t.costs)}</span><span>开支 {money(t.fees)}</span>
+            <strong className={t.profit<0?'negative':'good'}>净利率 {(t.profit/t.sales*100).toFixed(2)}%</strong>
+          </div>
+        </div>}
+      </div>
       <h3>各项目利润</h3>
       <dl className="detail">{[...book.categories,{id:'',name:'公共费用'}].map(c=>{
         const profit=summary(rows.filter(r=>r.cat===c.id)).profit
-        return <div key={c.id}><dt>{c.name}</dt><dd>{money(profit,true)}</dd></div>
+        return <div key={c.id}><dt>{c.name}</dt><dd className={profit<0?'negative':profit>0?'good':''}>{money(profit,true)}</dd></div>
       })}</dl>
       <div className="muted">商品售出时按移动加权平均价计入成本。服务按实际填写的成本计算。额外开支和独立费用均在发生时扣除。</div>
     </div>
@@ -58,7 +69,8 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
     </div>}
     <section className="card transactions">
       {recent?<div className="card-head"><h2><ArrowLeftRight size={18}/>最近流水</h2>
-        <div className="recent-filter">{options.map(o=><button key={o.id} aria-pressed={filter===o.id} onClick={()=>setFilter(o.id)}>{o.id?o.name:'全部'}</button>)}</div>
+        <Segmented value={filter} onChange={setFilter} label="筛选流水类型" className="recent-filter"
+          options={options.map(o=>({id:o.id,name:o.id?o.name:'全部'}))}/>
         <button className="link" onClick={more}>查看全部 <ArrowRight size={16}/></button></div>:
         <div className="filters">
           <Query q={q} set={v=>{setQ(v);setPage(0)}} placeholder="搜索商品、单号、往来方"/>
@@ -74,10 +86,11 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
           {sales&&<><th className="num desktop">已售成本</th><th className="num desktop">额外开支</th></>}
           <th className={'num '+(sales?'':'desktop')}>{sales?'单据利润':'利润影响'}</th>
           <th className="desktop">交易时间</th><th aria-label="操作"/></tr></thead>
-          <tbody>{list.slice(offset,offset+(recent?6:10)).map(r=>{
+          <tbody>{list.slice(offset,offset+(recent?6:10)).map((r,ri)=>{
             const costOnly=hasFee&&r.kind!=='expense'
             const profit=costOnly?-r.fees:r.profit
-            return <tr key={r.id} onClick={()=>open(r)}>
+            return <tr key={r.id} style={{'--row-i':ri} as CSSProperties} tabIndex={0} onClick={()=>open(r)}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(r)}}}>
               <td><Item p={r.item} name={r.title} sub={costOnly?'额外开支':r.kind==='expense'?r.note||r.party:undefined}/></td>
               {!sales&&<td><span className={'badge '+r.kind}>{kinds[r.kind]}</span></td>}
               <td className="desktop"><CategoryText c={book.categories.find(c=>c.id===r.cat)}/></td>
@@ -87,7 +100,7 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
               {sales&&<><td className="num desktop">{show?money(r.cogs,true):'••••'}</td><td className="num desktop">{show?money(r.fees,true):'••••'}</td></>}
               <td className={'num bold '+(sales?'':'desktop ')+(profit<0?'negative':profit?'good':'muted')}>{!show?'••••':r.kind==='buy'&&!profit?'—':(profit>0?'+':'')+money(profit,true)}</td>
               <td className="time desktop">{r.date.slice(recent?5:0)} &nbsp;{r.time}</td>
-              <td><button className="icon-btn" aria-label={'查看'+(r.item?.name||r.title)+'详情'}><ChevronRight size={17}/></button></td>
+              <td><button type="button" tabIndex={-1} className="icon-btn row-chevron" aria-label={'查看'+(r.item?.name||r.title)+'详情'}><ChevronRight size={17}/></button></td>
             </tr>
           })}</tbody>
         </table>
@@ -113,12 +126,22 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
       {add?<button className="btn push" onClick={add}><Plus size={16}/>新增商品</button>:<button className="btn push" onClick={()=>exportStock(book,list)} disabled={!list.length}><Download size={16}/>导出库存</button>}
     </div>
     <div className="scroll"><table><thead><tr><th>商品 / 服务</th><th>项目分类</th><th>现有库存</th><th className="num">平均成本</th><th className="num">库存总值</th><th className="num">最近 / 参考售价</th><th>操作</th></tr></thead>
-      <tbody>{list.slice(offset,offset+10).map(s=>{
+      <tbody>{list.slice(offset,offset+10).map((s,ri)=>{
         const p=s.item
-        return <tr key={p.id}>
+        const isLow=low(s)
+        const ratio=p.tracked?(p.warning>0?Math.min(1,s.qty/(p.warning*3)):s.qty>0?1:0):0
+        return <tr key={p.id} style={{'--row-i':ri} as CSSProperties}>
           <td><button className="row-item" onClick={()=>history(s)} title="查看相关流水"><Item p={p}/></button></td>
           <td><CategoryText c={book.categories.find(c=>c.id===p.cat)}/></td>
-          <td className={low(s)?'warn':''}>{p.tracked?s.qty+' '+p.unit:'服务'} {low(s)&&<span title={'预警值 '+p.warning+p.unit}><TriangleAlert size={15}/></span>}</td>
+          <td>
+            {p.tracked?<div className="stock-cell">
+              <div className="stock-top">
+                <b className={isLow?'warn':''}>{s.qty} {p.unit}</b>
+                {isLow&&<span className="low-pill" title={'预警值 '+p.warning+p.unit}><TriangleAlert size={12}/>低库存</span>}
+              </div>
+              <div className="stock-bar" aria-hidden="true"><i className={s.qty===0?'out':isLow?'low':'ok'} style={{width:Math.max(s.qty>0?12:0,Math.round(ratio*100))+'%'}}/></div>
+            </div>:<span className="service-tag">服务项目</span>}
+          </td>
           <td className="num">{s.qty?show?money(s.value/s.qty,true):'••••':'—'}</td>
           <td className="num bold">{p.tracked?show?money(s.value,true):'••••':'—'}</td>
           <td className="num">{s.lastPrice?show?money(s.lastPrice,true):'••••':'—'}</td>
@@ -133,20 +156,88 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
   </section>
 }
 
-export function SearchDialog({book,stocks,rows,close,open,history,show}:{book:Book,stocks:Stock[],rows:Row[],close:()=>void,open:(r:Row)=>void,history:(s:Stock)=>void,show:boolean}){
+export type QuickCommand='sale'|'buy'|'expense'|'switch'|'motion'
+type CommandItem={key:string,group:'cmd'|'goods'|'rows',run:()=>void,node:ReactNode}
+
+export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand,account,motion}:{
+  book:Book,stocks:Stock[],rows:Row[],close:()=>void,open:(r:Row)=>void,history:(s:Stock)=>void,show:boolean,
+  onCommand?:(cmd:QuickCommand)=>void,account?:string,motion?:boolean
+}){
   const [q,setQ]=useState('')
+  const [cursor,setCursor]=useState(0)
+  const bodyRef=useRef<HTMLDivElement>(null)
   const term=q.toLowerCase().trim()
-  const goods=stocks.filter(s=>(itemLabel(s.item)+catName(book,s.item.cat)).toLowerCase().includes(term))
-  const matches=rows.filter(r=>searchKey(r).includes(term)).reverse()
-  const group=(title:string,content:ReactNode)=><><h3>{title}</h3><div className="results">{content}</div></>
-  return <Modal title="全局搜索" close={close}>
-    <div className="modal-body">
-      <Query q={q} set={setQ} placeholder="搜索商品、型号、客户、单号或备注" focus/>
-      {!!goods.length&&group('商品和服务',goods.slice(0,5).map(s=><button key={s.item.id} onClick={()=>history(s)}><Item p={s.item}/>{s.item.tracked?'库存 '+s.qty+s.item.unit:'服务'}<ChevronRight size={16}/></button>))}
-      {!!matches.length&&group('交易流水',matches.slice(0,8).map(r=><button key={r.id} onClick={()=>open(r)}>
-        <Item p={r.item} name={r.title} sub={r.date+' · '+kinds[r.kind]}/>{show?money(r.total):'••••'}<ChevronRight size={16}/></button>))}
-      {!matches.length&&!goods.length&&<Empty>没有匹配的商品或流水</Empty>}
+
+  const items=useMemo(()=>{
+    const out:CommandItem[]=[]
+    if(onCommand){
+      const cmds=[
+        {id:'sale' as const,label:'新建销售开单',keys:'销售 开单 sale',Icon:ShoppingCart,badge:'快捷键'},
+        {id:'buy' as const,label:'登记进货入库',keys:'进货 入库 buy',Icon:PackagePlus,badge:'快捷键'},
+        {id:'expense' as const,label:'记一笔费用支出',keys:'支出 费用 expense',Icon:Wallet,badge:'快捷键'},
+        {id:'switch' as const,label:account==='demo'?'切换到「我的账本」':'切换到「演示账本」',keys:'切换 账本 演示 我的 switch',Icon:BookOpen,badge:'账本'},
+        {id:'motion' as const,label:motion?'暂停星航动效':'启用星航动效',keys:'动效 特效 星空 motion',Icon:Sparkles,badge:'外观'}
+      ].filter(c=>!term||c.label.toLowerCase().includes(term)||c.keys.includes(term))
+      for(const c of cmds){
+        const Icon=c.Icon
+        out.push({key:'cmd-'+c.id,group:'cmd',run:()=>onCommand(c.id),node:<>
+          <span className="cmd-icon"><Icon size={16}/></span>
+          <span className="cmd-label">{c.label}</span>
+          <span className="cmd-tag">{c.badge}</span>
+          <ChevronRight size={15}/>
+        </>})
+      }
+    }
+    const goods=stocks.filter(s=>(itemLabel(s.item)+catName(book,s.item.cat)).toLowerCase().includes(term)).slice(0,5)
+    for(const s of goods){
+      out.push({key:'g-'+s.item.id,group:'goods',run:()=>history(s),node:<>
+        <Item p={s.item}/><span className={low(s)?'warn':''}>{s.item.tracked?'库存 '+s.qty+s.item.unit:'服务'}</span><ChevronRight size={16}/>
+      </>})
+    }
+    const matches=rows.filter(r=>searchKey(r).includes(term)).reverse().slice(0,8)
+    for(const r of matches){
+      out.push({key:'r-'+r.id,group:'rows',run:()=>open(r),node:<>
+        <Item p={r.item} name={r.title} sub={r.date+' · '+kinds[r.kind]}/><b>{show?money(r.total):'••••'}</b><ChevronRight size={16}/>
+      </>})
+    }
+    return out
+  },[book,stocks,rows,term,show,onCommand,account,motion])
+
+  useEffect(()=>{setCursor(0)},[term])
+  useEffect(()=>{
+    bodyRef.current?.querySelector<HTMLElement>(`[data-ci="${cursor}"]`)?.scrollIntoView({block:'nearest'})
+  },[cursor])
+
+  function onKey(e:React.KeyboardEvent<HTMLInputElement>){
+    if(!items.length)return
+    if(e.key==='ArrowDown'){e.preventDefault();setCursor(c=>(c+1)%items.length)}
+    else if(e.key==='ArrowUp'){e.preventDefault();setCursor(c=>(c-1+items.length)%items.length)}
+    else if(e.key==='Enter'){e.preventDefault();items[cursor]?.run()}
+  }
+
+  let runningIndex=0
+  const renderGroup=(group:'cmd'|'goods'|'rows',title:string)=>{
+    const slice=items.filter(i=>i.group===group)
+    if(!slice.length)return null
+    return <><h3>{title}</h3><div className="results">{slice.map(it=>{
+      const idx=runningIndex++
+      return <button key={it.key} type="button" data-ci={idx} className={cursor===idx?'active-cmd':''}
+        onMouseEnter={()=>setCursor(idx)} onClick={it.run}>{it.node}</button>
+    })}</div></>
+  }
+
+  return <Modal title="全局搜索与快捷指令" close={close} className="cmd-modal">
+    <div className="modal-body" ref={bodyRef}>
+      <Query q={q} set={setQ} placeholder="搜索商品、型号、客户、单号，或输入指令（如 销售、进货、切换）" focus onKeyDown={onKey}/>
+      {renderGroup('cmd','快捷操作')}
+      {renderGroup('goods','商品和服务')}
+      {renderGroup('rows','交易流水')}
+      {!items.length&&<Empty>没有匹配的指令、商品或流水</Empty>}
+    </div>
+    <div className="cmd-foot" aria-hidden="true">
+      <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+      <span><kbd>↵</kbd> 打开</span>
+      <span><kbd>Esc</kbd> 关闭</span>
     </div>
   </Modal>
 }
-

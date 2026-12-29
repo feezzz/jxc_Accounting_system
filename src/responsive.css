@@ -1,11 +1,16 @@
+@media(max-width:1540px){
+  .search-text{display:none}
+  .top-search{padding:0 8px 0 10px;gap:6px}
+}
 @media(max-width:1400px){
-  .layout{--gap:17px;--top:65px;--pad:3.4vw}
+  :root{--top:65px}
+  .layout{--gap:17px;--top:65px;--pad:3vw}
   .bar{gap:6px}
-  nav{gap:1.15vw;margin-left:2.2vw}
-  .nav-item{gap:6px;padding-inline:3px}
+  nav{gap:1vw;margin-left:1.6vw}
+  .nav-item{gap:5px;padding-inline:3px}
   .brand{gap:7px}
   .brand strong{font-size:21px}
-  .account{gap:7px}
+  .account{gap:6px}
   .card-head{padding-inline:20px}
   .composition{padding-inline:4%;gap:4%}
 }
@@ -15,22 +20,26 @@
   .brand strong{font-size:22px}
   .nav-item{font-size:13px}
   .bar{gap:4px}
-  nav{gap:1.3vw}
+  nav{gap:1.05vw}
+  .search-text{display:none}
+  .top-search{padding-inline:9px}
   .metric{padding:0 1.75vw}
   .spark{right:6%;width:25%;height:37px}
   .metric-number{font-size:22px}
   .metrics{padding-block:17px}
   .hero-copy{padding:20px 0 12px}
-  .charts section{height:290px}
-  .card-head{height:57px;gap:11px}
-  .segments button{font-size:12px;gap:6px}
+  .charts section{height:294px}
+  .card-head{height:58px;gap:10px}
+  .segments button{font-size:12px;gap:6px;padding:9px 8px}
   .segments b{font-size:12px;min-width:49px}
   .plot-wrap{padding:14px 34px 45px 61px}
   th,td{padding-inline:10px}
 }
 @media(max-width:1150px){
   .nav-item>svg:first-child{display:none}
-  nav{gap:1.6vw}
+  nav{gap:1.5vw}
+  .kbd-hint{display:none}
+  .top-search{width:34px;padding:0;justify-content:center;border-color:transparent;background:transparent;box-shadow:none;color:var(--text)}
   .layout{--gap:14px;--pad:2.8vw}
   .hero{min-height:226px}
   .hero-total{font-size:45px}
@@ -41,12 +50,13 @@
   .metric-number.compact{font-size:17px}
   .spark{height:29px;width:25%;bottom:0}
   .charts{grid-template-columns:minmax(0,1.5fr) minmax(345px,1fr)}
-  .card-head{gap:9px;padding-inline:16px}
+  .card-head{gap:8px;padding-inline:16px}
   .segments small{display:none}
   .segments b{margin-left:auto}
-  .composition{gap:6%;padding-inline:5%}
+  .composition{gap:5%;padding-inline:4%}
   .ring{flex-basis:53%}
-  .legend{gap:10px}
+  .legend{gap:6px}
+  .legend button{padding:3px 6px}
   .plot-wrap{padding-right:29px;padding-left:53px}
   .gridline span,.x-label{font-size:11px}
   .gridline span{right:calc(100% + 9px)}
@@ -55,21 +65,24 @@
   .stats b{font-size:19px}
 }
 @media(max-width:995px){
+  :root{--top:60px}
   .layout{--gap:13px;--pad:2.5vw;--top:60px}
   nav{display:none}
   .menu{display:inline-flex;margin-left:-6px;margin-right:3px}
   .brand span{display:inline}
   .brand>svg{width:37px}
-  aside{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;background:linear-gradient(150deg,#111f3b,#080e20);z-index:14;overflow:auto;padding:20px 14px;width:245px;max-width:84%;animation:enter .25s ease-out;border-right:1px solid var(--border)}
+  aside{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;background:linear-gradient(150deg,#11203e,#070d1f);z-index:14;overflow:auto;padding:20px 14px;width:248px;max-width:84%;animation:enter .26s var(--ease-out);border-right:1px solid var(--border);box-shadow:16px 0 48px rgba(1,5,18,.6)}
+  aside.closing{animation:leave .22s ease-in forwards}
   @keyframes enter{from{transform:translateX(-100%)}}
+  @keyframes leave{to{transform:translateX(-100%)}}
   aside .brand{margin-bottom:18px;margin-left:11px}
-  aside .nav-item{width:100%;padding:13px 12px;justify-content:start;font-size:14px;gap:12px;border-radius:10px}
+  aside .nav-item{width:100%;height:auto;padding:12px;justify-content:start;font-size:14px;gap:12px;border-radius:10px}
   aside .nav-item>svg:first-child{display:block}
-  aside .nav-item.active{background:#4ec7ff1c}
-  aside .nav-item.active:before,aside .nav-item.active:after{display:none}
+  aside .nav-item.active{background:#4ec7ff1e;box-shadow:inset 2.5px 0 0 var(--blue)}
   aside h3{font-weight:500;font-size:12px;color:var(--muted);margin:14px 0 3px;padding:12px 12px 4px;border-top:1px solid var(--line)}
   aside .nav-count{margin-left:auto}
-  .shade{display:block;z-index:13;position:fixed;inset:0;background:#020616a3;backdrop-filter:blur(4px)}
+  .shade{display:block;z-index:13;position:fixed;inset:0;background:#020616a8;backdrop-filter:blur(5px);animation:fadeIn .22s ease-out}
+  .shade.closing{animation:fadeOut .22s ease-in forwards}
   .hero-total{font-size:39px}
   .scenery{top:-12px}
   .hero .actions .btn{padding:0 12px;font-size:13px}
@@ -79,14 +92,15 @@
   .metric-sub,.metric-sub b{font-size:11px;gap:3px}
   .spark{width:22%;height:24px}
   .charts{grid-template-columns:minmax(0,1fr) minmax(304px,37%)}
-  .charts section{height:258px}
-  .card-head{padding-inline:14px;gap:9px}
-  .legend button{font-size:11px;gap:5px}
-  .legend{gap:8px}
-  .segments button{padding:10px 0}
+  .charts section{height:262px}
+  .card-head{padding-inline:14px;gap:8px}
+  .legend button{font-size:11px;gap:5px;padding:2px 4px}
+  .legend{gap:4px}
+  .segments button{padding:8px 7px}
   .segments b{min-width:42px}
   .composition{gap:4%;padding-inline:4%}
-  .chart-mode button{width:24px}
+  .seg-sm button{padding:0 7px;font-size:11px}
+  .seg-sm.chart-mode button{width:24px}
   h1{font-size:22px}
   .actions{gap:8px}
   .actions .btn{padding-inline:11px}
@@ -108,8 +122,8 @@
   .metric-sub,.metric-sub b{font-size:12px}
   .spark{width:29%;max-width:100px;height:34px}
   .charts{grid-template-columns:1fr}
-  .charts .trend{height:285px}
-  .charts .breakdown{height:261px}
+  .charts .trend{height:288px}
+  .charts .breakdown{height:264px}
   .ring{max-width:175px}
   .composition{justify-content:space-evenly;padding:0 6% 14px;gap:7%}
   .segments{max-width:270px}
@@ -132,13 +146,14 @@
   .alerts{position:fixed;top:55px;right:15px}
 }
 @media(max-width:630px){
+  :root{--top:55px}
   .layout{--gap:12px;--pad:13px;--top:55px}
   .bar{gap:3px}
   .brand{gap:5px}
   .brand>svg{width:33px;height:35px}
   .brand strong{font-size:20px}
-  .brand span,.fullscreen,.bar .vline{display:none}
-  .account{gap:6px;font-size:12px;margin-left:4px}
+  .brand span,.fullscreen,.bar .vline,.demo-pill{display:none}
+  .account{gap:5px;font-size:12px;margin-left:2px;padding:2px 6px 2px 3px}
   .avatar{width:28px;height:28px}
   .hero{min-height:260px}
   .hero-copy{width:100%;padding:22px 1px 5px}
@@ -152,12 +167,12 @@
   .profit-head h1{font-size:14px}
   .profit-head>i{display:none}
   .profit-head>.relative{margin-left:auto}
-  .profit-head .date-pop{left:auto;right:0}
+  .profit-head .date-pop{left:auto;right:0;transform-origin:top right}
   .profit-sub{font-size:11px;gap:5px;text-shadow:0 1px 5px #000}
   .profit-sub b,.profit-sub strong{font-size:11px}
   .hero-copy .actions{margin-top:56px}
   .hero-copy .actions .btn{flex:auto;padding-inline:6px;height:38px}
-  .hero .motion{z-index:5;right:0;bottom:64px;width:26px;height:26px}
+  .hero .motion{z-index:5;right:0;bottom:64px;width:27px;height:27px}
   .hero:has(.date-pop) .motion{visibility:hidden}
   .meter-key{font-size:11px;column-gap:8px}
   .metric{padding-inline:14px}
@@ -169,30 +184,28 @@
   .metric-sub svg{width:12px}
   .metrics{row-gap:23px;padding-block:14px}
   .spark{height:22px;width:26%}
-  .charts .trend{height:249px}
+  .charts .trend{height:252px}
   .card,.metrics{border-radius:15px}
   .card-head,.transactions .card-head{height:52px;padding-inline:13px}
   .card-head h2{font-size:15px;gap:6px}
   .trend h2 svg{display:none}
-  .chart-mode button{width:23px}
-  .chart-mode svg{width:14px}
+  .seg-sm button{height:22px;padding:0 6px;font-size:11px}
+  .seg-sm.chart-mode button{width:23px}
+  .seg-sm.chart-mode svg{width:14px}
   .plot-wrap{padding:13px 23px 42px 46px}
   .x-label.minor{display:none}
   .gridline span,.x-label{font-size:10px}
   .legend button{font-size:11px;gap:4px}
   .legend .dot{width:6px;height:6px}
-  .card-head .picker select{height:27px;font-size:11px;padding-left:8px;padding-right:24px}
-  .card-head .picker svg{width:12px;right:6px}
   .composition{padding:0 5% 10px;gap:6%}
   .ring{max-width:162px;flex-basis:49%}
   .segments button,.segments b{font-size:12px}
+  .segments button{padding:7px 6px}
   .segments b{margin-left:auto}
   .segments small{display:none}
-  .charts .breakdown{height:231px}
+  .charts .breakdown{height:234px}
   .ring-text{font-size:11px}
   .ring-text strong{font-size:20px}
-  .recent-filter{gap:2px}
-  .recent-filter button{font-size:11px;padding-inline:5px}
   .transactions .card-head h2{margin-right:0}
   .transactions .card-head h2 svg,.transactions .card-head .link svg{display:none}
   .transactions .card-head .link{font-size:11px}
@@ -204,7 +217,7 @@
   .page-head h1{font-size:20px;max-width:37vw;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
   .inside main{padding-top:18px}
   dialog:not(.small):has(form){width:100vw;border-radius:0}
-  .tip{font-size:10px;padding:9px}
+  .tip{font-size:10px;padding:9px;min-width:140px}
   .transactions td:first-child,.transactions th:first-child,.inventory td:first-child,.inventory th:first-child{padding-left:13px}
   .transactions td:last-child,.transactions th:last-child{padding-right:6px}
   .transactions .desktop{display:none}
@@ -220,9 +233,8 @@
   .thumb{width:32px;height:34px;border-radius:7px}
   .thumb svg{max-width:32px}
   .badge{font-size:11px;padding:0 6px}
-  .filters .picker{flex:1}
-  .filters .picker select{width:100%;min-width:80px;padding-left:8px;padding-right:20px}
-  .filters .picker svg{right:6px;width:12px}
+  .filters .picker{flex:1;min-width:108px}
+  .filters .picker-trigger{padding:0 9px}
   .filters .btn{padding:0 8px;gap:4px}
   .filters{gap:7px;padding:12px 10px}
   .summary-bar>span{display:none}
@@ -239,6 +251,7 @@
   .swatches button{width:24px;height:24px}
   .stats div{font-size:12px}
   .stats b{font-size:16px}
+  .cmd-foot{display:none}
 }
 @media(max-width:386px){
   .metric{padding-inline:10px}
@@ -247,7 +260,7 @@
   .card-head h2{font-size:14px}
   .segments button{gap:5px}
   .segments b{min-width:40px}
-  .legend{gap:5px}
+  .legend{gap:3px}
   .hero-copy .actions .btn{font-size:12px}
   .bar{gap:1px}
 }
@@ -258,7 +271,7 @@
   .metric-number{font-size:15px}
 }
 .calm *,.calm *:before,.calm *:after{animation:none!important;transition:none!important}
+.calm .card:before,.calm .card:after,.calm .metrics:after{display:none}
 @media(prefers-reduced-motion:reduce){
   dialog,.layout:not(.home) *{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
-

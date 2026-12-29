@@ -1,7 +1,7 @@
 import {useState,type ReactNode} from 'react'
-import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet} from 'lucide-react'
+import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy} from 'lucide-react'
 import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,kinds,colors,allocatedCost} from './ledger'
-import {Modal,Picker,Item,accent} from './ui'
+import {Modal,Picker,Item,accent,Segmented,useModalClose} from './ui'
 
 export type Commit=(book:Book,message:string)=>void
 type Props={book:Book,commit:Commit,close:()=>void}
@@ -17,7 +17,8 @@ function MoneyField({label,value,set,wide=false}:{label:string,value:string,set:
   return <Field label={label} wide={wide}><div className="money-field"><span>¥</span><input inputMode="decimal" value={value} placeholder="0.00" onFocus={e=>e.target.select()} onChange={e=>set(e.target.value)}/></div></Field>
 }
 function Footer({close,text,disabled=false,children}:{close:()=>void,text:string,disabled?:boolean,children?:ReactNode}){
-  return <div className="modal-foot">{children}<div className="spacer"/><button type="button" className="btn" onClick={close}>取消</button><button className="btn primary" type="submit" disabled={disabled}>{text}</button></div>
+  const dismiss=useModalClose(close)
+  return <div className="modal-foot">{children}<div className="spacer"/><button type="button" className="btn" onClick={dismiss}>取消</button><button className="btn primary" type="submit" disabled={disabled}>{text}</button></div>
 }
 export function ErrorText({error}:{error:string}){
   return error?<div role="alert" className="error-text">{error}</div>:null
@@ -96,6 +97,12 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const extra=Math.round(Number(fees)*100)
   const profit=amount-costSum-extra
   const oversold=sale&&product?.tracked&&count>stock
+  const maxStep=sale&&product?.tracked?Math.max(1,stock):999999
+  const stepQty=(delta:number)=>{
+    const cur=Math.max(1,Number.isFinite(count)&&count>0?Math.floor(count):1)
+    const next=Math.max(1,Math.min(maxStep,cur+delta))
+    setQty(String(next))
+  }
   function save(){
     try{
       if(!date ||date>localDate())throw Error('请选择有效的业务日期')
@@ -108,13 +115,16 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
       commit(next,old?'单据已更新':kinds[kind]+'已记录')
     }catch(e){setError(failure(e))}
   }
+  const previewTone=oversold||(sale&&price&&profit<0)?'warn':sale&&price&&profit>0?'good':'info'
   return <Modal title={old?'编辑'+kinds[kind]+'单':actions[kind]} close={close}>
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
-        {!old&&<div className="kind-switch">{(['buy','sale','expense'] as Kind[]).map(k=>{
-          const Icon=kindIcons[k]
-          return <button key={k} type="button" className={k===kind?'selected':''} onClick={()=>{if(k!==kind)choose(k,k==='expense'?'':cat||'phone')}}><Icon size={16}/>{kinds[k]}</button>
-        })}</div>}
+        {!old&&<Segmented size="lg" className="kind-switch" label="单据类型" value={kind}
+          onChange={k=>{if(k!==kind)choose(k,k==='expense'?'':cat||'phone')}}
+          options={(['buy','sale','expense'] as Kind[]).map(k=>{
+            const Icon=kindIcons[k]
+            return {id:k,name:<><Icon size={16}/>{kinds[k]}</>}
+          })}/>}
         <div className="form-grid">
           <Field label="项目分类"><Picker label="项目分类" options={expense?[{id:'',name:'公共费用'},...book.categories]:book.categories} value={cat} onChange={c=>choose(kind,c)}/></Field>
           <Field label="业务日期"><input type="date" required max={localDate()} value={date} onChange={e=>setDate(e.target.value)}/></Field>
@@ -128,8 +138,17 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
               {sale&&<div className="wide muted">此项不扣库存。需要管理库存的商品，请先在“进货”中入库。</div>}
               <ProductFields p={fresh} change={setFresh} inline/>
             </div>}
-            {product?.tracked&&pid&&<div className="wide stock-line">本单前库存 <b>{stock} {product.unit}</b>{sale&&<>　平均成本 <b>{stock?money(value/stock,true):'—'}</b> / {product.unit}</>}</div>}
-            <Field label={kinds[kind]+'数量'+(product?.unit?'（'+product.unit+'）':'')}><input value={qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>setQty(e.target.value)}/></Field>
+            {product?.tracked&&pid&&<div className="wide stock-line">
+              <span>本单前库存 <b>{stock} {product.unit}</b>{sale&&<>　平均成本 <b>{stock?money(value/stock,true):'—'}</b> / {product.unit}</>}</span>
+              {sale&&stock>1&&count!==stock&&<button type="button" className="quick-fill" onClick={()=>setQty(String(stock))}>全部可售 ({stock})</button>}
+            </div>}
+            <Field label={kinds[kind]+'数量'+(product?.unit?'（'+product.unit+'）':'')}>
+              <div className="qty-stepper">
+                <button type="button" className="step-btn" aria-label="减少数量" disabled={count<=1} onClick={()=>stepQty(-1)}><Minus size={14}/></button>
+                <input value={qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>setQty(e.target.value)}/>
+                <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&product?.tracked&&count>=stock} onClick={()=>stepQty(1)}><Plus size={14}/></button>
+              </div>
+            </Field>
             <MoneyField label={sale?'销售单价':'进货单价'} value={price} set={setPrice}/>
             {sale&&!product?.tracked&&<MoneyField label="单位成本" value={cost} set={setCost}/>}
             <MoneyField label="额外开支（整单）" value={fees} set={setFees}/>
@@ -137,7 +156,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
           <TextField label={expense?'收款方':sale?'客户':'供应商'} value={party} set={setParty} placeholder="选填"/>
           <TextField label="备注" value={note} set={setNote} wide placeholder="选填" max={250}/>
         </div>
-        {!expense&&<div className="preview"><span>{sale?'销售金额':'进货金额'} <b>{Number.isFinite(amount)?money(amount,true):'—'}</b></span>
+        {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isFinite(amount)?money(amount,true):'—'}</b></span>
           {sale?<span>预计利润 <b className={profit<0?'negative':'good'}>{price&&!oversold&&Number.isFinite(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{stock+(count||0)} {product?.unit}</b></span>}
           {sale&&!oversold&&amount>0&&costSum>=0&&extra>=0&&Number.isFinite(profit)&&<div className="profit-meter">
             <div className="meter-track" aria-hidden="true">
@@ -203,7 +222,7 @@ export function CategoryForm({book,commit,close,category}:{category?:Category}&P
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
         <TextField label="分类名称" value={name} set={setName} max={16} placeholder="如 数码配件"/>
-        <div className="swatches">{colors.map(c=><button key={c} style={accent(c)} type="button" aria-label={'颜色 '+c} onClick={()=>setColor(c)}>{color===c&&<Check size={17}/>}</button>)}</div>
+        <div className="swatches">{colors.map(c=><button key={c} style={accent(c)} className={color===c?'picked':''} type="button" aria-label={'颜色 '+c} onClick={()=>setColor(c)}>{color===c&&<Check size={17}/>}</button>)}</div>
         <ErrorText error={error}/>
       </div>
       <Footer close={close} text="保存">{removable&&<button type="button" className="btn danger" onClick={()=>ask?save(true):setAsk(true)}>{ask?'确认删除':'删除分类'}</button>}</Footer>
@@ -214,9 +233,18 @@ export function CategoryForm({book,commit,close,category}:{category?:Category}&P
 export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Props){
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
+  const [copied,setCopied]=useState(false)
   const sale=r.kind==='sale',expense=r.kind==='expense'
+  const no=docNo(r)
+  async function copyNo(){
+    try{
+      await navigator.clipboard.writeText(no)
+      setCopied(true)
+      setTimeout(()=>setCopied(false),1800)
+    }catch{/* 无剪贴板权限时忽略 */}
+  }
   const pairs=[
-    ['单据编号',docNo(r)],['业务时间',r.date+' '+r.time],['项目分类',catName(book,r.cat)],
+    ['业务时间',r.date+' '+r.time],['项目分类',catName(book,r.cat)],
     ...(!expense?[[sale?'销售单价':'进货单价',money(r.price,true)],['数量',r.qty+' '+r.item?.unit]]:[]),
     [kinds[r.kind]+'金额',money(r.total,true)],
     ...(sale?[['已售成本',money(r.cogs,true)],['单位成本',money(r.cogs/r.qty,true)]]:[]),
@@ -226,9 +254,29 @@ export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Pr
   ]
   return <Modal title={kinds[r.kind]+'详情'} close={close} small>
     <div className="modal-body">
-      <Item p={r.item} name={r.title}/>
+      <div className="detail-banner">
+        <Item p={r.item} name={r.title}/>
+        <div className="detail-meta">
+          <span className={'badge '+r.kind}>{kinds[r.kind]}</span>
+          <button type="button" className={'doc-chip'+(copied?' copied':'')} onClick={copyNo} title="点击复制单据编号">
+            <span>{no}</span>{copied?<Check size={13}/>:<Copy size={13}/>}
+          </button>
+        </div>
+      </div>
       <dl className="detail">{pairs.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <div className="preview">{sale?'本单利润':'对利润的影响'}<b className={r.profit<0?'negative':'good'}>{money(r.profit,true)}</b></div>
+      <div className="preview" data-tone={r.profit<0?'warn':r.profit>0?'good':'info'}>
+        <span>{sale?'本单利润':'对利润的影响'}</span>
+        <b className={r.profit<0?'negative':'good'}>{money(r.profit,true)}</b>
+        {sale&&r.total>0&&<div className="profit-meter">
+          <div className="meter-track" aria-hidden="true">
+            <i style={{flexGrow:r.cogs}}/><i style={{flexGrow:r.fees}}/><i style={{flexGrow:Math.max(0,r.profit)}}/>
+          </div>
+          <div className="meter-key">
+            <span>成本 {money(r.cogs)}</span><span>开支 {money(r.fees)}</span>
+            <strong className={r.profit<0?'negative':'good'}>利润率 {(r.profit/r.total*100).toFixed(2)}%</strong>
+          </div>
+        </div>}
+      </div>
       {confirm&&<p className="negative">删除后将重新计算库存和利润，确定删除这笔流水吗？</p>}
       <ErrorText error={error}/>
     </div>
@@ -239,4 +287,3 @@ export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Pr
     </div>
   </Modal>
 }
-
