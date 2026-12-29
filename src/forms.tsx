@@ -1,0 +1,242 @@
+import {useState,type ReactNode} from 'react'
+import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet} from 'lucide-react'
+import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,kinds,colors,allocatedCost} from './ledger'
+import {Modal,Picker,Item,accent} from './ui'
+
+export type Commit=(book:Book,message:string)=>void
+type Props={book:Book,commit:Commit,close:()=>void}
+export const actions={buy:'进货入库',sale:'销售开单',expense:'新增支出'}
+export const kindIcons={buy:PackageOpen,sale:ShoppingCart,expense:Wallet}
+function Field({label,wide=false,children}:{label:string,wide?:boolean,children:ReactNode}){
+  return <label className={wide?'field wide':'field'}><span>{label}</span>{children}</label>
+}
+function TextField({label,value,set,placeholder='',wide=false,max=60}:{label:string,value:string,set:(s:string)=>void,placeholder?:string,wide?:boolean,max?:number}){
+  return <Field label={label} wide={wide}><input value={value} maxLength={max} onChange={e=>set(e.target.value)} placeholder={placeholder}/></Field>
+}
+function MoneyField({label,value,set,wide=false}:{label:string,value:string,set:(v:string)=>void,wide?:boolean}){
+  return <Field label={label} wide={wide}><div className="money-field"><span>¥</span><input inputMode="decimal" value={value} placeholder="0.00" onFocus={e=>e.target.select()} onChange={e=>set(e.target.value)}/></div></Field>
+}
+function Footer({close,text,disabled=false,children}:{close:()=>void,text:string,disabled?:boolean,children?:ReactNode}){
+  return <div className="modal-foot">{children}<div className="spacer"/><button type="button" className="btn" onClick={close}>取消</button><button className="btn primary" type="submit" disabled={disabled}>{text}</button></div>
+}
+export function ErrorText({error}:{error:string}){
+  return error?<div role="alert" className="error-text">{error}</div>:null
+}
+const units:Record<string,string>={phone:'台',wine:'瓶',invoice:'笔'}
+function blank(cat:string,tracked=cat!=='invoice'):Product{
+  return {id:uid(),cat,tracked,name:'',color:'',spec:'',unit:units[cat]||(tracked?'件':'笔'),warning:3,price:0}
+}
+function tidy(p:Product):Product{
+  return {...p,name:p.name.trim(),color:p.color.trim(),spec:p.spec.trim(),unit:p.unit.trim()}
+}
+function ProductFields({p,change,inline=false}:{p:Product,change:(p:Product)=>void,inline?:boolean}){
+  const phone=p.cat==='phone',wine=p.cat==='wine'
+  return <>
+    <TextField label={phone?'手机型号':p.tracked?'商品名称':'项目名称'} value={p.name} set={name=>change({...p,name})}
+      placeholder={phone?'如 iPhone 16 Pro':wine?'如 飞天茅台':'输入名称'}/>
+    <TextField label="计量单位" value={p.unit} set={unit=>change({...p,unit})} placeholder="如 件、台、瓶" max={6}/>
+    <TextField label={phone?'配置':'规格 / 说明'} value={p.spec} set={spec=>change({...p,spec})}
+      placeholder={phone?'如 256GB':wine?'如 53° · 500ml':'选填'} wide={!p.tracked&&!phone&&!wine}/>
+    {(p.tracked||phone||wine)&&<TextField label={wine?'香型 / 年份':'颜色'} value={p.color} set={color=>change({...p,color})} placeholder="选填"/>}
+    {p.tracked&&<Field label="库存预警值"><input type="number" min="0" max="999999" required value={Number.isNaN(p.warning)?'':p.warning} onChange={e=>change({...p,warning:e.target.valueAsNumber})}/></Field>}
+    {inline&&p.tracked&&<Field label="参考售价（元）"><input type="number" min="0" step=".01" placeholder="选填" value={p.price?p.price/100:''} onChange={e=>change({...p,price:Math.round(Number(e.target.value)*100)})}/></Field>}
+  </>
+}
+
+type EntryOptions={kind:Kind,existing?:Entry,cat?:string,product?:string}
+export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Props){
+  const old=initial.existing
+  const [kind,setKind]=useState(initial.kind)
+  const buy=kind==='buy', sale=kind==='sale', expense=kind==='expense'
+  const [id]=useState(()=>old?.id||uid())
+  const [date,setDate]=useState(old?.date||localDate())
+  const [cat,setCat]=useState(old?.cat??initial.cat??(expense?'':'phone'))
+  const options=(k:Kind,c:string)=>book.products.filter(p=>p.cat===c&&(k!=='buy'||p.tracked))
+  const products=options(kind,cat)
+  const initialItem=initial.product||old?.product||products[0]?.id||''
+  const [pid,setPid]=useState(initialItem)
+  const [fresh,setFresh]=useState(()=>blank(cat,buy))
+  const creating=!expense&&!pid
+  const product=creating?fresh:products.find(p=>p.id===pid)
+  const [qty,setQty]=useState(String(old?.qty??1))
+  const [fees,setFees]=useState(old?.fees?String(old.fees/100):'')
+  const [title,setTitle]=useState(old?.title||'')
+  const [party,setParty]=useState(old?.party||'')
+  const [note,setNote]=useState(old?.note||'')
+  const [error,setError]=useState('')
+  const [ledger]=useState(()=>calculate(book))
+  const defaultPrice=(k:Kind,key:string)=>{
+    const stock=ledger.byId.get(key)
+    const price=stock&&(k==='buy'?stock.lastBuy:stock.lastPrice)
+    return price?String(price/100):''
+  }
+  const defaultCost=(key:string)=>ledger.rows.findLast(r=>r.kind==='sale'&&r.product===key)?.cost||0
+  const [price,setPrice]=useState(old?String(old.price/100):defaultPrice(kind,pid))
+  const [cost,setCost]=useState(()=>String((old?.cost??defaultCost(pid))/100))
+  function choose(k:Kind,c:string,key?:string){
+    const chosen=key??options(k,c)[0]?.id??''
+    setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'))
+    setPrice(k==='expense'?'':defaultPrice(k,chosen));setCost(String(defaultCost(chosen)/100))
+    setError('');setQty('1');setFees('')
+  }
+
+  const pos=book.entries.findIndex(e=>e.id===id)
+  let prior=ledger.byId.get(pid)
+  if(pid&&date&&(old||date!==localDate())){
+    try {
+      const entries=book.entries.filter((r,i)=>r.product===pid&&i!==pos&&
+        (r.date<date||(r.date===date&&(pos<0||i<pos))))
+      prior=calculate({...book,entries}).byId.get(pid)
+    } catch { prior=undefined }
+  }
+  const stock=prior?.qty??0, value=prior?.value??0
+  const count=Number(qty)
+  const amount=Math.round(Number(price)*100)*(expense?1:count)
+  const costSum=product?.tracked?allocatedCost(value,count,stock):Math.round(Number(cost)*100)*count
+  const extra=Math.round(Number(fees)*100)
+  const profit=amount-costSum-extra
+  const oversold=sale&&product?.tracked&&count>stock
+  function save(){
+    try{
+      if(!date ||date>localDate())throw Error('请选择有效的业务日期')
+      if(!expense&&(!product||!product.name.trim())) throw Error('请填写商品或项目名称')
+      if(!expense&&!/^\d+$/.test(qty))throw Error('请输入正整数数量')
+      const entry:Entry={id,kind,date,time:old?.time??nowTime(),cat,product:expense?'':product!.id,
+        title:expense?title.trim():'',qty:expense?1:count,price:cents(price),fees:expense?0:cents(fees||'0'),
+        cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim()}
+      const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:fresh.price}):undefined)
+      commit(next,old?'单据已更新':kinds[kind]+'已记录')
+    }catch(e){setError(failure(e))}
+  }
+  return <Modal title={old?'编辑'+kinds[kind]+'单':actions[kind]} close={close}>
+    <form onSubmit={e=>{e.preventDefault();save()}}>
+      <div className="modal-body">
+        {!old&&<div className="kind-switch">{(['buy','sale','expense'] as Kind[]).map(k=>{
+          const Icon=kindIcons[k]
+          return <button key={k} type="button" className={k===kind?'selected':''} onClick={()=>{if(k!==kind)choose(k,k==='expense'?'':cat||'phone')}}><Icon size={16}/>{kinds[k]}</button>
+        })}</div>}
+        <div className="form-grid">
+          <Field label="项目分类"><Picker label="项目分类" options={expense?[{id:'',name:'公共费用'},...book.categories]:book.categories} value={cat} onChange={c=>choose(kind,c)}/></Field>
+          <Field label="业务日期"><input type="date" required max={localDate()} value={date} onChange={e=>setDate(e.target.value)}/></Field>
+          {expense?<><TextField label="支出项目" value={title} set={setTitle} placeholder="如 运费、房租、包装费"/><MoneyField label="支出金额" value={price} set={setPrice}/></>:<>
+            <Field label={buy?'入库商品':'商品 / 服务'} wide>
+              <Picker label="选择商品" value={pid} onChange={v=>choose(kind,cat,v)}
+                options={[...products.map(p=>({id:p.id,name:itemLabel(p)+(p.tracked?' （现存 '+ledger.byId.get(p.id)!.qty+p.unit+'）':'')})),
+                  {id:'',name:buy?'＋ 新增商品':'＋ 新增非库存项目（服务）'}]}/>
+            </Field>
+            {creating&&<div className="wide subform form-grid">
+              {sale&&<div className="wide muted">此项不扣库存。需要管理库存的商品，请先在“进货”中入库。</div>}
+              <ProductFields p={fresh} change={setFresh} inline/>
+            </div>}
+            {product?.tracked&&pid&&<div className="wide stock-line">本单前库存 <b>{stock} {product.unit}</b>{sale&&<>　平均成本 <b>{stock?money(value/stock,true):'—'}</b> / {product.unit}</>}</div>}
+            <Field label={kinds[kind]+'数量'+(product?.unit?'（'+product.unit+'）':'')}><input value={qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>setQty(e.target.value)}/></Field>
+            <MoneyField label={sale?'销售单价':'进货单价'} value={price} set={setPrice}/>
+            {sale&&!product?.tracked&&<MoneyField label="单位成本" value={cost} set={setCost}/>}
+            <MoneyField label="额外开支（整单）" value={fees} set={setFees}/>
+          </>}
+          <TextField label={expense?'收款方':sale?'客户':'供应商'} value={party} set={setParty} placeholder="选填"/>
+          <TextField label="备注" value={note} set={setNote} wide placeholder="选填" max={250}/>
+        </div>
+        {!expense&&<div className="preview"><span>{sale?'销售金额':'进货金额'} <b>{Number.isFinite(amount)?money(amount,true):'—'}</b></span>
+          {sale?<span>预计利润 <b className={profit<0?'negative':'good'}>{price&&!oversold&&Number.isFinite(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{stock+(count||0)} {product?.unit}</b></span>}
+          {sale&&!oversold&&amount>0&&costSum>=0&&extra>=0&&Number.isFinite(profit)&&<div className="profit-meter">
+            <div className="meter-track" aria-hidden="true">
+              <i style={{flexGrow:costSum}}/><i style={{flexGrow:extra}}/><i style={{flexGrow:Math.max(0,profit)}}/>
+            </div>
+            <div className="meter-key">
+              <span>成本 {money(costSum)}</span><span>开支 {money(extra)}</span>
+              <strong className={profit<0?'negative':'good'}>利润率 {(profit/amount*100).toFixed(2)}%</strong>
+            </div>
+          </div>}
+        </div>}
+        <ErrorText error={oversold?'库存不足，本单最多可售 '+stock+' '+product?.unit:error}/>
+      </div>
+      <Footer close={close} disabled={!!oversold} text={old?'保存修改':buy?'确认入库':sale?'确认销售':'保存支出'}/>
+    </form>
+  </Modal>
+}
+
+export function ProductForm({book,commit,close,stock,cat}:{stock?:Stock,cat?:string}&Props){
+  const [p,setP]=useState(()=>stock?.item||blank(cat||'phone'))
+  const [price,setPrice]=useState(p.price?String(p.price/100):'')
+  const [error,setError]=useState('')
+  const used=book.entries.some(r=>r.product===p.id)
+  const [ask,setAsk]=useState(false)
+  function save(remove=false){
+    try{
+      const item=tidy({...p,price:remove?0:cents(price||'0')})
+      const products=stock?remove?book.products.filter(i=>i.id!==p.id):book.products.map(i=>i.id===p.id?item:i):[...book.products,item]
+      commit({...book,products},remove?'已删除':stock?'商品已更新':'商品已添加')
+    }catch(e){setError(failure(e))}
+  }
+  return <Modal title={stock?'编辑商品 / 服务':'新增商品 / 服务'} close={close}>
+    <form onSubmit={e=>{e.preventDefault();save()}}>
+      <div className="modal-body">
+        <div className="form-grid">
+          <Field label="项目分类">{used?<input disabled value={catName(book,p.cat)}/>:<Picker label="分类" value={p.cat} onChange={cat=>setP({...p,cat,unit:units[cat]||'件',tracked:cat!=='invoice'})} options={book.categories}/>}</Field>
+          <Field label="库存管理">{used?<input disabled value={p.tracked?'实物商品':'服务项目'}/>:<Picker label="库存管理" value={p.tracked?'yes':'no'} onChange={v=>setP({...p,tracked:v==='yes',unit:v==='yes'?units[p.cat]||'件':'笔'})} options={[{id:'yes',name:'实物商品'},{id:'no',name:'服务项目'}]}/>}</Field>
+          <ProductFields p={p} change={setP}/>
+          <MoneyField label="参考售价" value={price} set={setPrice}/>
+          <div className="wide muted">{used?'有流水的商品不可删除。修改名称和规格会同步更新历史单据。':p.tracked?'保存后通过进货入库增加库存。':'服务不跟踪库存，销售时可填写实际成本。'}</div>
+        </div><ErrorText error={error}/>
+      </div>
+      <Footer close={close} text="保存">{stock&&!used&&<button type="button" className="btn danger" onClick={()=>ask?save(true):setAsk(true)}>{ask?'确认删除':'删除商品'}</button>}</Footer>
+    </form>
+  </Modal>
+}
+
+export function CategoryForm({book,commit,close,category}:{category?:Category}&Props){
+  const [name,setName]=useState(category?.name??'')
+  const [color,setColor]=useState(category?.color??colors[book.categories.length%colors.length])
+  const [error,setError]=useState('')
+  const [ask,setAsk]=useState(false)
+  const removable=category&&!['phone','wine','invoice','other'].includes(category.id)&&!book.entries.some(e=>e.cat===category.id)&&!book.products.some(p=>p.cat===category.id)
+  function save(remove=false){
+    try{
+      const c={id:category?.id??uid(),name:name.trim(),color}
+      if(!remove&&!c.name)throw Error('请填写项目名称')
+      const categories=category?remove?book.categories.filter(i=>i.id!==c.id):book.categories.map(i=>i.id===c.id?c:i):[...book.categories,c]
+      commit({...book,categories},remove?'分类已删除':'分类已保存')
+    }catch(e){setError(failure(e))}
+  }
+  return <Modal title={category?'编辑项目分类':'新增项目分类'} close={close} small>
+    <form onSubmit={e=>{e.preventDefault();save()}}>
+      <div className="modal-body">
+        <TextField label="分类名称" value={name} set={setName} max={16} placeholder="如 数码配件"/>
+        <div className="swatches">{colors.map(c=><button key={c} style={accent(c)} type="button" aria-label={'颜色 '+c} onClick={()=>setColor(c)}>{color===c&&<Check size={17}/>}</button>)}</div>
+        <ErrorText error={error}/>
+      </div>
+      <Footer close={close} text="保存">{removable&&<button type="button" className="btn danger" onClick={()=>ask?save(true):setAsk(true)}>{ask?'确认删除':'删除分类'}</button>}</Footer>
+    </form>
+  </Modal>
+}
+
+export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Props){
+  const [confirm,setConfirm]=useState(false)
+  const [error,setError]=useState('')
+  const sale=r.kind==='sale',expense=r.kind==='expense'
+  const pairs=[
+    ['单据编号',docNo(r)],['业务时间',r.date+' '+r.time],['项目分类',catName(book,r.cat)],
+    ...(!expense?[[sale?'销售单价':'进货单价',money(r.price,true)],['数量',r.qty+' '+r.item?.unit]]:[]),
+    [kinds[r.kind]+'金额',money(r.total,true)],
+    ...(sale?[['已售成本',money(r.cogs,true)],['单位成本',money(r.cogs/r.qty,true)]]:[]),
+    ...(!expense?[['额外开支',money(r.fees,true)]]:[]),
+    ...(r.item?.tracked?[['交易后库存',r.balance+' '+r.item.unit]]:[]),
+    [expense?'收款方':sale?'客户':'供应商',r.party||'—'],['备注',r.note||'—']
+  ]
+  return <Modal title={kinds[r.kind]+'详情'} close={close} small>
+    <div className="modal-body">
+      <Item p={r.item} name={r.title}/>
+      <dl className="detail">{pairs.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <div className="preview">{sale?'本单利润':'对利润的影响'}<b className={r.profit<0?'negative':'good'}>{money(r.profit,true)}</b></div>
+      {confirm&&<p className="negative">删除后将重新计算库存和利润，确定删除这笔流水吗？</p>}
+      <ErrorText error={error}/>
+    </div>
+    <div className="modal-foot">
+      {confirm?<><button className="btn" onClick={()=>{setConfirm(false);setError('')}}>取消</button><button className="btn danger" onClick={()=>{
+        try{commit({...book,entries:book.entries.filter(e=>e.id!==r.id)},'流水已删除')}catch(e){setError(failure(e))}
+      }}>确认删除</button></>:<><button className="btn danger" onClick={()=>setConfirm(true)}><Trash2 size={16}/>删除</button><div className="spacer"/><button className="btn primary" onClick={edit}><Pencil size={16}/>编辑单据</button></>}
+    </div>
+  </Modal>
+}
+
