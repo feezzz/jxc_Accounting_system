@@ -1,6 +1,7 @@
 import {createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {Smartphone, Wine, ReceiptText, Boxes, Shapes, X, Wallet, Headphones, Wrench, ChevronDown, Check, Inbox} from 'lucide-react'
 import {details, type Product, type Category} from './ledger'
+import type {Theme} from './themes'
 
 export const icons:Record<string,typeof Smartphone>={phone:Smartphone,wine:Wine,invoice:ReceiptText,other:Boxes}
 export function CatIcon({id,size=18}:{id:string,size?:number}){
@@ -10,63 +11,65 @@ export function CatIcon({id,size=18}:{id:string,size?:number}){
 export const accent=(color:string)=>({'--accent':color} as CSSProperties)
 export function Dot({color}:{color:string}){return <i className="dot" style={{background:color,color}}/>}
 export function CategoryText({c}:{c?:Category}){
-  return <span className="cat-text"><Dot color={c?.color||'#98a5b8'}/>{c?.name||'公共费用'}</span>
+  return <span className="cat-text"><Dot color={c?.color||'#94a3b8'}/>{c?.name||'公共费用'}</span>
 }
-export function Brand(){
+export function Brand({theme='doodle'}:{theme?:Theme}){
   return <div className="brand">
-    <svg width="43" height="40" viewBox="0 0 48 44" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="alloy" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#edffff"/><stop offset=".54" stopColor="#56e7ff"/><stop offset="1" stopColor="#3667ff"/></linearGradient>
-        <linearGradient id="wing" x1="1" x2=".1" y2=".9"><stop stopColor="#d4f8ff"/><stop offset="1" stopColor="#7272ff"/></linearGradient>
-      </defs>
-      <path d="m1 14 44-10-29 19-5 15 1-18Z" fill="url(#alloy)"/>
-      <path d="M45 4 30 38 18 25Z" fill="url(#wing)"/>
-      <path d="m18 25 12 13-15-6Z" fill="#4774ff"/>
-    </svg>
+    {theme==='doodle'?<svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="4" y="5" width="30" height="31" rx="6" fill="#fde047" stroke="#1e1d1a" strokeWidth="2.4"/>
+      <rect x="7" y="4" width="28" height="30" rx="5" fill="#fffdf8" stroke="#1e1d1a" strokeWidth="2.4"/>
+      <path d="M12 13h16M12 19h11M12 25h14" stroke="#1e1d1a" strokeWidth="2.2" strokeLinecap="round"/>
+      <circle cx="29" cy="24" r="5" fill="#5eead4" stroke="#1e1d1a" strokeWidth="2"/>
+    </svg>:theme==='cartoon'?<svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="3" y="4" width="34" height="33" rx="11" fill="#38b6ff" stroke="#2d2638" strokeWidth="2.5"/>
+      <path d="M6 14 h28 v3 c0 3-2.5 5-5 5 s-4.5-2-4.5-4.5 c0 2.5-2 4.5-4.5 4.5 s-4.5-2-4.5-4.5 c0 2.5-2 4.5-4.5 4.5 s-5-2-5-5 Z" fill="#ff7a8a" stroke="#2d2638" strokeWidth="2.2" strokeLinejoin="round"/>
+      <rect x="13" y="23" width="14" height="11" rx="3" fill="#fffbf2" stroke="#2d2638" strokeWidth="2.2"/>
+      <circle cx="20" cy="28.5" r="2.2" fill="#ffd23f"/>
+    </svg>:<svg width="34" height="34" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="4" y="4" width="32" height="32" rx="8" fill="#2c5e4f"/>
+      <path d="M12 14h16M12 20h10M12 26h14" stroke="#f6f3ec" strokeWidth="2.2" strokeLinecap="round"/>
+      <circle cx="28" cy="20" r="3" fill="#d46a43"/>
+    </svg>}
     <strong>盈记<span>进销存</span></strong>
   </div>
 }
-export function Avatar(){
-  return <svg className="avatar" width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
-    <defs>
-      <linearGradient id="visor" x2=".9" y2=".7"><stop stopColor="#62ecff"/><stop offset=".26" stopColor="#338cf5"/><stop offset=".51" stopColor="#222c64"/><stop offset="1" stopColor="#181d3c"/></linearGradient>
-      <linearGradient id="suit" x2=".8" y2=".5"><stop stopColor="#f6ffff"/><stop offset="1" stopColor="#99a9ed"/></linearGradient>
-    </defs>
-    <circle cx="20" cy="20" r="20" fill="#202e59"/>
-    <path d="M5 34Q6 25 21 25T36 33V42H5Z" fill="url(#suit)"/>
-    <rect x="6" y="6" width="27" height="24" rx="11.5" fill="url(#suit)"/>
-    <rect x="8" y="10" width="21" height="16" rx="7.5" fill="url(#visor)"/>
-    <path d="M11 17Q12 12 17 13" stroke="white" fill="none" strokeWidth="1.6" strokeLinecap="round"/>
-    <path d="M15 23Q23 26 27 19" stroke="#9b81ff" fill="none" strokeWidth="1.2"/>
-    <path d="M30 14h4v10h-4zm-17 19h11v5H13z" fill="#41538e"/>
-    <path d="M15 35h5" stroke="#71faff" strokeWidth="1.8"/>
+export function Avatar({theme='doodle'}:{theme?:Theme}){
+  if(theme==='cartoon'){
+    return <svg className="avatar" width="30" height="30" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="19" fill="#ffd23f" stroke="#2d2638" strokeWidth="2.2"/>
+      <path d="M12 16 L9 8 L18 12 Z M28 16 L31 8 L22 12 Z" fill="#f59e42" stroke="#2d2638" strokeWidth="2" strokeLinejoin="round"/>
+      <circle cx="20" cy="22" r="11" fill="#f59e42" stroke="#2d2638" strokeWidth="2"/>
+      <ellipse cx="20" cy="25" rx="9" ry="7" fill="#fff7ea"/>
+      <circle cx="16" cy="21" r="1.8" fill="#2d2638"/><circle cx="24" cy="21" r="1.8" fill="#2d2638"/>
+      <ellipse cx="20" cy="24" rx="2.2" ry="1.5" fill="#2d2638"/>
+    </svg>
+  }
+  return <svg className="avatar" width="30" height="30" viewBox="0 0 40 40" aria-hidden="true">
+    <circle cx="20" cy="20" r="18.5" fill={theme==='doodle'?'#5eead4':'#e6eee9'} stroke={theme==='doodle'?'#1e1d1a':'#2c5e4f'} strokeWidth="2"/>
+    <circle cx="20" cy="15.5" r="6" fill={theme==='doodle'?'#fffdf8':'#2c5e4f'} stroke={theme==='doodle'?'#1e1d1a':'none'} strokeWidth="2"/>
+    <path d="M9.5 32.5 Q12 24 20 24 T30.5 32.5" fill={theme==='doodle'?'#fde047':'#2c5e4f'} stroke={theme==='doodle'?'#1e1d1a':'none'} strokeWidth="2" strokeLinecap="round"/>
   </svg>
 }
 
 function Miniature({p}:{p?:Product}){
-  const uid=useId().replaceAll(':','')
-  if(!p)return <span className="thumb expense"><Wallet size={21}/></span>
+  if(!p)return <span className="thumb expense"><Wallet size={19}/></span>
   if(p.cat==='phone'){
-    const bg=p.color.includes('白')?'#e7edf1':p.color.includes('黑')?'#424752':p.color.includes('沙')?'#e0bfa3':'#bdb6ab'
-    return <span className="thumb phone"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
-      <defs><linearGradient id={uid} x2="1" y2="1"><stop stopColor="#16191e"/><stop offset=".48" stopColor="#7a6d61"/><stop offset=".53" stopColor="#eee5d3"/><stop offset=".59" stopColor="#433a34"/><stop offset="1" stopColor="#171925"/></linearGradient></defs>
-      <rect x="15" y="3" width="18.7" height="34" rx="4" fill={'url(#'+uid+')'} stroke="#1d1e1f" strokeWidth="1.5"/>
-      <rect x="21" y="5" width="7" height="1.7" rx="1" fill="#121313"/>
-      <rect x="5" y="3" width="18" height="34" rx="3.5" fill={bg} stroke="#746e68" strokeWidth=".8"/>
-      <rect x="6" y="4" width="11.5" height="12" rx="3" fill="#ffffff44" stroke="#3335" strokeWidth=".4"/>
-      {[[9,7.3],[9,12.6],[14,10]].map(([x,y])=><circle key={y} cx={x} cy={y} r="2.3" fill="#1e2431" stroke="#797064" strokeWidth=".75"/>)}
-      <circle cx="14" cy="21" r="2" fill="#19171733"/>
+    const bg=p.color.includes('白')?'#f1f5f9':p.color.includes('黑')?'#334155':p.color.includes('沙')?'#e8cba8':'#cbd5e1'
+    return <span className="thumb phone"><svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="11" y="4" width="18" height="32" rx="4" fill={bg} stroke="currentColor" strokeWidth="2"/>
+      <rect x="16" y="7" width="8" height="2" rx="1" fill="currentColor"/>
+      <circle cx="16" cy="14" r="1.8" fill="currentColor"/><circle cx="16" cy="19" r="1.8" fill="currentColor"/>
+      <circle cx="20" cy="31" r="1.6" fill="currentColor"/>
     </svg></span>
   }
-  if(p.cat==='wine')return <span className="thumb wine"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true">
-    <path d="m7 5 11-2 5 2v30l-11 2-5-2Z" fill="#e7ce9a"/><path d="m7 5 10 1v30L7 35Z" fill="#f7ebc8"/><path d="M7 14h10v11H7Z" fill="#d73d24"/>
-    <path d="M22 9h6v6q4 2 4 6v13q0 3-7 3t-7-3V21q0-4 4-6Z" fill="#fffdfa" stroke="#cdbaa7" strokeWidth="1"/>
-    <path d="M22 4h6v6h-6zM18 22h14v10H18z" fill="#dc3326"/>
-    <path d="m18 29 14-6v3l-14 6ZM22 8h6v1h-6z" fill="#ffde89"/>
-    <path d="M22 11q4 1 9 7" fill="none" stroke="#cf3420" strokeWidth="2"/>
+  if(p.cat==='wine')return <span className="thumb wine"><svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true">
+    <path d="M16 5 h8 v7 c0 3 6 5 6 10 v11 c0 2.5-2 3.5-10 3.5 s-10-1-10-3.5 V22 c0-5 6-7 6-10 Z" fill="#fffaf0" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>
+    <rect x="16" y="4" width="8" height="4.5" rx="1" fill="#e11d48" stroke="currentColor" strokeWidth="1.6"/>
+    <rect x="12" y="21" width="16" height="9" rx="1.5" fill="#fde047" stroke="currentColor" strokeWidth="1.5"/>
+    <path d="M12 27 l16-4" stroke="#e11d48" strokeWidth="2"/>
   </svg></span>
   const Icon=p.cat==='invoice'?ReceiptText:p.id==='pods'?Headphones:p.id==='care'?Wrench:Boxes
-  return <span className={'thumb '+(p.cat==='invoice'?'invoice':'other')}><Icon size={22}/></span>
+  return <span className={'thumb '+(p.cat==='invoice'?'invoice':'other')}><Icon size={19}/></span>
 }
 export function Item({p,name,sub}:{p?:Product,name?:string,sub?:string}){
   return <span className="item"><Miniature p={p}/><span><strong>{p?.name||name}</strong>{(sub||(p&&details(p)))&&<small>{sub||(p&&details(p))}</small>}</span></span>
@@ -90,7 +93,7 @@ export function Modal({title,children,close,small=false,className=''}:{title:str
     if(closing)return
     if(isCalm()){close();return}
     setClosing(true)
-    timer.current=window.setTimeout(()=>close(),195)
+    timer.current=window.setTimeout(()=>close(),175)
   }
   useEffect(()=>{
     const dialog=ref.current!
@@ -108,7 +111,7 @@ export function Modal({title,children,close,small=false,className=''}:{title:str
     <dialog ref={ref} className={[small?'small':'',closing?'closing':'',className].filter(Boolean).join(' ')} aria-labelledby={id}
       onCancel={e=>{e.preventDefault();requestClose()}} onClick={e=>{if(e.target===ref.current)requestClose()}}>
       <div className="modal-content">
-        <div className="modal-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={requestClose} aria-label="关闭"><X size={21}/></button></div>
+        <div className="modal-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={requestClose} aria-label="关闭"><X size={20}/></button></div>
         {children}
       </div>
     </dialog>
@@ -123,7 +126,7 @@ export function AnimatedPop({open,className='',children}:{open:boolean,className
     if(!mounted)return
     if(isCalm()){setMounted(false);return}
     setLeaving(true)
-    const t=window.setTimeout(()=>{setMounted(false);setLeaving(false)},155)
+    const t=window.setTimeout(()=>{setMounted(false);setLeaving(false)},140)
     return ()=>clearTimeout(t)
   },[open,mounted])
   if(!mounted)return null
@@ -131,7 +134,7 @@ export function AnimatedPop({open,className='',children}:{open:boolean,className
 }
 
 export function Empty({children='暂无数据'}:{children?:ReactNode}){
-  return <div className="empty"><Inbox size={30}/>{children}</div>
+  return <div className="empty"><Inbox size={28}/>{children}</div>
 }
 
 export function Picker({value,onChange,options,label,className=''}:{value:string,onChange:(id:string)=>void,options:{id:string,name:string}[],label:string,className?:string}){
@@ -257,53 +260,4 @@ export function Segmented<T extends string>({value,onChange,options,label,classN
 
 export function Choice({name,active,action}:{name:string,active:boolean,action:()=>void}){
   return <button type="button" className={'choice '+(active?'chosen':'')} onClick={action}>{name}{active&&<Check size={16}/>}</button>
-}
-
-export function useSpotlight(enabled:boolean){
-  useEffect(()=>{
-    if(!enabled)return
-    let raf=0, lastCard:HTMLElement|null=null, lastMetric:HTMLElement|null=null
-    let px=0, py=0, target:EventTarget|null=null
-    const clear=(el:HTMLElement|null)=>{
-      if(el)el.removeAttribute('data-spot')
-    }
-    const update=()=>{
-      raf=0
-      const el=target instanceof HTMLElement?target:null
-      const card=el?.closest<HTMLElement>('.card, .metrics')??null
-      const metric=el?.closest<HTMLElement>('.metric')??null
-      if(lastCard&&lastCard!==card)clear(lastCard)
-      if(lastMetric&&lastMetric!==metric)clear(lastMetric)
-      if(card){
-        const r=card.getBoundingClientRect()
-        card.style.setProperty('--mx',(px-r.left).toFixed(1)+'px')
-        card.style.setProperty('--my',(py-r.top).toFixed(1)+'px')
-        card.setAttribute('data-spot','1')
-      }
-      if(metric){
-        const r=metric.getBoundingClientRect()
-        metric.style.setProperty('--mx',(px-r.left).toFixed(1)+'px')
-        metric.style.setProperty('--my',(py-r.top).toFixed(1)+'px')
-        metric.setAttribute('data-spot','1')
-      }
-      lastCard=card;lastMetric=metric
-    }
-    const onMove=(e:PointerEvent)=>{
-      if(e.pointerType!=='mouse')return
-      px=e.clientX;py=e.clientY;target=e.target
-      if(!raf)raf=requestAnimationFrame(update)
-    }
-    const onLeave=()=>{
-      clear(lastCard);clear(lastMetric)
-      lastCard=null;lastMetric=null
-    }
-    document.addEventListener('pointermove',onMove,{passive:true})
-    document.addEventListener('pointerleave',onLeave)
-    return ()=>{
-      cancelAnimationFrame(raf)
-      clear(lastCard);clear(lastMetric)
-      document.removeEventListener('pointermove',onMove)
-      document.removeEventListener('pointerleave',onLeave)
-    }
-  },[enabled])
 }

@@ -1,9 +1,47 @@
 import {calculate,catName,emptyBook,docNo,kinds,localDate,type Book,type Row,type Stock} from './ledger'
 import {example} from './demo'
+import {buildTemplateCsv} from './importer'
 
 export type Account='demo'|'mine'
 export const accountNames={demo:'演示账本',mine:'我的账本'}
 const prefix='yingji.v1.'
+
+export type BackupMeta={lastBackupAt:number, changesSinceBackup:number}
+const metaKey=(account:Account)=>prefix+'meta.'+account
+
+export function loadBackupMeta(account:Account):BackupMeta{
+  try{
+    const raw=localStorage.getItem(metaKey(account))
+    if(!raw)return {lastBackupAt:0,changesSinceBackup:0}
+    const parsed=JSON.parse(raw)
+    return {
+      lastBackupAt:Number(parsed.lastBackupAt)||0,
+      changesSinceBackup:Number(parsed.changesSinceBackup)||0
+    }
+  }catch{return {lastBackupAt:0,changesSinceBackup:0}}
+}
+export function recordBackupChange(account:Account,delta=1):BackupMeta{
+  const cur=loadBackupMeta(account)
+  const next={...cur,changesSinceBackup:cur.changesSinceBackup+delta}
+  try{localStorage.setItem(metaKey(account),JSON.stringify(next))}catch{/* 忽略存储配额 */}
+  return next
+}
+export function markBackedUp(account:Account):BackupMeta{
+  const next={lastBackupAt:Date.now(),changesSinceBackup:0}
+  try{localStorage.setItem(metaKey(account),JSON.stringify(next))}catch{/* 忽略存储配额 */}
+  return next
+}
+export function backupReminder(account:Account,meta:BackupMeta,entryCount:number){
+  if(account!=='mine'||entryCount===0)return ''
+  if(meta.changesSinceBackup>=15)return `已新增 ${meta.changesSinceBackup} 笔未备份`
+  if(!meta.lastBackupAt&&entryCount>=5)return `已有 ${entryCount} 笔账目尚未备份`
+  if(meta.lastBackupAt){
+    const days=Math.floor((Date.now()-meta.lastBackupAt)/86400000)
+    if(days>=7&&meta.changesSinceBackup>0)return `距上次备份已过 ${days} 天`
+  }
+  return ''
+}
+
 export function load(account?:Account){
   try{
     account=account??(localStorage.getItem(prefix+'active')==='mine'?'mine':'demo')
@@ -37,6 +75,9 @@ export function download(content:string,name:string,csv=false){
   a.click()
   setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
+export function downloadImportTemplate(){
+  download(buildTemplateCsv(),'历史数据导入示例表',true)
+}
 function csv(lines:(string|number)[][],name:string){
   const quote=(value:string|number)=>{
     let s=String(value)
@@ -56,4 +97,3 @@ export function exportStock(book:Book,stocks:Stock[]){
   csv([['项目分类','商品名称','配置或规格','颜色或香型','单位','当前库存','预警值','平均成本','库存总值','最近售价或参考售价'],
     ...stocks.map(s=>[catName(book,s.item.cat),s.item.name,s.item.spec,s.item.color,s.item.unit,s.item.tracked?s.qty:'服务',s.item.tracked?s.item.warning:'',s.qty?(s.value/s.qty/100).toFixed(2):'',s.value/100,s.lastPrice/100])],'库存明细')
 }
-

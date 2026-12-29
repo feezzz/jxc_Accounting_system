@@ -1,8 +1,9 @@
-import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
-import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight,ShoppingCart,PackagePlus,Wallet,Sparkles,BookOpen} from 'lucide-react'
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight,ShoppingCart,PackagePlus,Wallet,Sparkles,BookOpen,FileSpreadsheet,Palette,Copy,Check} from 'lucide-react'
 import {type Book,type Stock,type Row,type Kind,type Period,summary,money,kinds,searchKey,low,itemLabel,catName} from './ledger'
 import {Item,CategoryText,Picker,Empty,Modal,Segmented} from './ui'
 import {exportRows,exportStock} from './storage'
+import {themeOptions,type Theme} from './themes'
 
 function Pager({count,offset,change}:{count:number,offset:number,change:(o:number)=>void}){
   return <div className="pager">共 {count} 条 <button className="icon-btn" aria-label="上一页" disabled={!offset} onClick={()=>change(offset-10)}><ChevronLeft size={16}/></button>
@@ -17,11 +18,18 @@ export function Stats({rows,show=true}:{rows:Row[],show?:boolean}){
   return <div className="card stats">{[['销售总额',totals.sales],['已售成本',totals.costs],['费用支出',totals.fees],['净利润',totals.profit]].map(([k,v])=>
     <div key={k}>{k}<b>{show?money(+v,true):'••••'}</b></div>)}</div>
 }
-export function ProfitDialog({rows,close,period,book}:{rows:Row[],close:()=>void,period:Period,book:Book}){
+export function ProfitDialog({rows,close,period,book,onCopyReport}:{rows:Row[],close:()=>void,period:Period,book:Book,onCopyReport:()=>void}){
   const t=summary(rows)
+  const [copied,setCopied]=useState(false)
+  function copy(){onCopyReport();setCopied(true);setTimeout(()=>setCopied(false),1800)}
   return <Modal title="利润明细" close={close} small>
     <div className="modal-body">
-      <div className="muted">{period.from} 至 {period.to}</div>
+      <div className="profit-dialog-top">
+        <span className="muted">{period.from} 至 {period.to}</span>
+        <button type="button" className={'doc-chip'+(copied?' copied':'')} onClick={copy}>
+          {copied?<><Check size={13}/>已复制简报</>:<><Copy size={13}/>复制经营简报</>}
+        </button>
+      </div>
       <dl className="detail">
         <div><dt>销售总额</dt><dd>{money(t.sales,true)}</dd></div>
         <div><dt>减去已售成本</dt><dd>{money(t.costs,true)}</dd></div>
@@ -48,8 +56,8 @@ export function ProfitDialog({rows,close,period,book}:{rows:Row[],close:()=>void
     </div>
   </Modal>
 }
-type TableProps={book:Book,rows:Row[],open:(r:Row)=>void,show:boolean,kind?:Kind,recent?:boolean,more?:()=>void,cat?:string,focusItem?:string,changeCat?:(id:string)=>void}
-export function Transactions({book,rows,open,show,kind,recent=false,more,cat,focusItem,changeCat}:TableProps){
+type TableProps={book:Book,rows:Row[],open:(r:Row)=>void,show:boolean,kind?:Kind,recent?:boolean,more?:()=>void,onImport?:()=>void,cat?:string,focusItem?:string,changeCat?:(id:string)=>void}
+export function Transactions({book,rows,open,show,kind,recent=false,more,onImport,cat,focusItem,changeCat}:TableProps){
   const [q,setQ]=useState('')
   const [filter,setFilter]=useState('')
   const [page,setPage]=useState(0)
@@ -76,7 +84,8 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
           <Query q={q} set={v=>{setQ(v);setPage(0)}} placeholder="搜索商品、单号、往来方"/>
           {changeCat&&<Picker label="筛选项目" value={cat||''} options={[{id:'',name:'全部分类'},...book.categories]} onChange={c=>{changeCat(c);setPage(0)}}/>}
           {!kind&&<Picker label="筛选类型" value={filter} onChange={k=>{setFilter(k);setPage(0)}} options={options}/>}
-          <button className="btn push" onClick={()=>exportRows(book,list,hasFee)} disabled={!list.length}><Download size={16}/>导出流水</button>
+          {onImport&&<button className="btn push" onClick={onImport}><FileSpreadsheet size={15}/>批量导入</button>}
+          <button className={'btn'+(onImport?'':' push')} onClick={()=>exportRows(book,list,hasFee)} disabled={!list.length}><Download size={15}/>导出流水</button>
         </div>}
       <div className="scroll">
         <table className={sales?'sales-list':''}><thead><tr>
@@ -86,10 +95,10 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
           {sales&&<><th className="num desktop">已售成本</th><th className="num desktop">额外开支</th></>}
           <th className={'num '+(sales?'':'desktop')}>{sales?'单据利润':'利润影响'}</th>
           <th className="desktop">交易时间</th><th aria-label="操作"/></tr></thead>
-          <tbody>{list.slice(offset,offset+(recent?6:10)).map((r,ri)=>{
+          <tbody>{list.slice(offset,offset+(recent?6:10)).map(r=>{
             const costOnly=hasFee&&r.kind!=='expense'
             const profit=costOnly?-r.fees:r.profit
-            return <tr key={r.id} style={{'--row-i':ri} as CSSProperties} tabIndex={0} onClick={()=>open(r)}
+            return <tr key={r.id} tabIndex={0} onClick={()=>open(r)}
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(r)}}}>
               <td><Item p={r.item} name={r.title} sub={costOnly?'额外开支':r.kind==='expense'?r.note||r.party:undefined}/></td>
               {!sales&&<td><span className={'badge '+r.kind}>{kinds[r.kind]}</span></td>}
@@ -111,7 +120,7 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,cat,foc
   </>
 }
 
-export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,history,add,show}:{book:Book,stocks:Stock[],cat:string,changeCat?:(v:string)=>void,edit:(s:Stock)=>void,buy:(s:Stock)=>void,sell:(s:Stock)=>void,initial?:string,history:(s:Stock)=>void,add?:()=>void,show:boolean}){
+export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,history,add,onImport,show}:{book:Book,stocks:Stock[],cat:string,changeCat?:(v:string)=>void,edit:(s:Stock)=>void,buy:(s:Stock)=>void,sell:(s:Stock)=>void,initial?:string,history:(s:Stock)=>void,add?:()=>void,onImport?:()=>void,show:boolean}){
   const [q,setQ]=useState('')
   const [filter,setFilter]=useState(initial||'')
   const [page,setPage]=useState(0)
@@ -123,14 +132,15 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
       <Query q={q} set={v=>{setQ(v);setPage(0)}} placeholder="搜索商品、配置、颜色"/>
       {changeCat&&<Picker label="筛选项目" value={cat} options={[{id:'',name:'全部分类'},...book.categories]} onChange={c=>{changeCat(c);setPage(0)}}/>}
       <Picker label="筛选库存" value={filter} onChange={v=>{setFilter(v);setPage(0)}} options={[{id:'',name:'全部状态'},{id:'low',name:'库存预警'},{id:'stock',name:'实物商品'},{id:'service',name:'服务项目'}]}/>
-      {add?<button className="btn push" onClick={add}><Plus size={16}/>新增商品</button>:<button className="btn push" onClick={()=>exportStock(book,list)} disabled={!list.length}><Download size={16}/>导出库存</button>}
+      {onImport&&<button className="btn push" onClick={onImport}><FileSpreadsheet size={15}/>批量导入</button>}
+      {add?<button className={'btn'+(onImport?'':' push')} onClick={add}><Plus size={16}/>新增商品</button>:<button className={'btn'+(onImport?'':' push')} onClick={()=>exportStock(book,list)} disabled={!list.length}><Download size={15}/>导出库存</button>}
     </div>
     <div className="scroll"><table><thead><tr><th>商品 / 服务</th><th>项目分类</th><th>现有库存</th><th className="num">平均成本</th><th className="num">库存总值</th><th className="num">最近 / 参考售价</th><th>操作</th></tr></thead>
-      <tbody>{list.slice(offset,offset+10).map((s,ri)=>{
+      <tbody>{list.slice(offset,offset+10).map(s=>{
         const p=s.item
         const isLow=low(s)
         const ratio=p.tracked?(p.warning>0?Math.min(1,s.qty/(p.warning*3)):s.qty>0?1:0):0
-        return <tr key={p.id} style={{'--row-i':ri} as CSSProperties}>
+        return <tr key={p.id}>
           <td><button className="row-item" onClick={()=>history(s)} title="查看相关流水"><Item p={p}/></button></td>
           <td><CategoryText c={book.categories.find(c=>c.id===p.cat)}/></td>
           <td>
@@ -156,12 +166,12 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
   </section>
 }
 
-export type QuickCommand='sale'|'buy'|'expense'|'switch'|'motion'
+export type QuickCommand='sale'|'buy'|'expense'|'import'|'switch'|'motion'|'theme:doodle'|'theme:cartoon'|'theme:japanese'
 type CommandItem={key:string,group:'cmd'|'goods'|'rows',run:()=>void,node:ReactNode}
 
-export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand,account,motion}:{
+export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand,account,motion,theme}:{
   book:Book,stocks:Stock[],rows:Row[],close:()=>void,open:(r:Row)=>void,history:(s:Stock)=>void,show:boolean,
-  onCommand?:(cmd:QuickCommand)=>void,account?:string,motion?:boolean
+  onCommand?:(cmd:QuickCommand)=>void,account?:string,motion?:boolean,theme?:Theme
 }){
   const [q,setQ]=useState('')
   const [cursor,setCursor]=useState(0)
@@ -172,16 +182,24 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
     const out:CommandItem[]=[]
     if(onCommand){
       const cmds=[
-        {id:'sale' as const,label:'新建销售开单',keys:'销售 开单 sale',Icon:ShoppingCart,badge:'快捷键'},
-        {id:'buy' as const,label:'登记进货入库',keys:'进货 入库 buy',Icon:PackagePlus,badge:'快捷键'},
-        {id:'expense' as const,label:'记一笔费用支出',keys:'支出 费用 expense',Icon:Wallet,badge:'快捷键'},
+        {id:'sale' as const,label:'新建销售开单',keys:'销售 开单 sale s',Icon:ShoppingCart,badge:'S'},
+        {id:'buy' as const,label:'登记进货入库',keys:'进货 入库 buy b',Icon:PackagePlus,badge:'B'},
+        {id:'expense' as const,label:'记一笔费用支出',keys:'支出 费用 expense e',Icon:Wallet,badge:'E'},
+        {id:'import' as const,label:'批量导入历史表格（Excel / CSV）',keys:'导入 excel csv 表格 模板 import i',Icon:FileSpreadsheet,badge:'I'},
         {id:'switch' as const,label:account==='demo'?'切换到「我的账本」':'切换到「演示账本」',keys:'切换 账本 演示 我的 switch',Icon:BookOpen,badge:'账本'},
-        {id:'motion' as const,label:motion?'暂停星航动效':'启用星航动效',keys:'动效 特效 星空 motion',Icon:Sparkles,badge:'外观'}
+        ...themeOptions.filter(t=>t.id!==theme).map(t=>({
+          id:('theme:'+t.id) as QuickCommand,
+          label:`切换皮肤：${t.name}`,
+          keys:`皮肤 主题 换肤 ${t.name} ${t.id} theme`,
+          Icon:Palette,
+          badge:'换肤'
+        })),
+        {id:'motion' as const,label:motion?'关闭交互特效':'开启交互特效',keys:'动效 特效 motion',Icon:Sparkles,badge:'设置'}
       ].filter(c=>!term||c.label.toLowerCase().includes(term)||c.keys.includes(term))
       for(const c of cmds){
         const Icon=c.Icon
         out.push({key:'cmd-'+c.id,group:'cmd',run:()=>onCommand(c.id),node:<>
-          <span className="cmd-icon"><Icon size={16}/></span>
+          <span className="cmd-icon"><Icon size={15}/></span>
           <span className="cmd-label">{c.label}</span>
           <span className="cmd-tag">{c.badge}</span>
           <ChevronRight size={15}/>
@@ -201,7 +219,7 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
       </>})
     }
     return out
-  },[book,stocks,rows,term,show,onCommand,account,motion])
+  },[book,stocks,rows,term,show,onCommand,account,motion,theme])
 
   useEffect(()=>{setCursor(0)},[term])
   useEffect(()=>{
@@ -228,7 +246,7 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
 
   return <Modal title="全局搜索与快捷指令" close={close} className="cmd-modal">
     <div className="modal-body" ref={bodyRef}>
-      <Query q={q} set={setQ} placeholder="搜索商品、型号、客户、单号，或输入指令（如 销售、进货、切换）" focus onKeyDown={onKey}/>
+      <Query q={q} set={setQ} placeholder="搜索商品、单号、往来方，或输入指令（导入 / 换肤 / 销售）" focus onKeyDown={onKey}/>
       {renderGroup('cmd','快捷操作')}
       {renderGroup('goods','商品和服务')}
       {renderGroup('rows','交易流水')}
@@ -236,7 +254,7 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
     </div>
     <div className="cmd-foot" aria-hidden="true">
       <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-      <span><kbd>↵</kbd> 打开</span>
+      <span><kbd>↵</kbd> 执行</span>
       <span><kbd>Esc</kbd> 关闭</span>
     </div>
   </Modal>

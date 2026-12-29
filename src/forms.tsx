@@ -1,17 +1,19 @@
-import {useState,type ReactNode} from 'react'
-import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy} from 'lucide-react'
+import {useMemo,useState,type ReactNode} from 'react'
+import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy, CopyPlus} from 'lucide-react'
 import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,kinds,colors,allocatedCost} from './ledger'
 import {Modal,Picker,Item,accent,Segmented,useModalClose} from './ui'
+import type {BurstEvent} from './themes'
 
-export type Commit=(book:Book,message:string)=>void
+export type CommitOptions={undoBook?:Book, burst?:Omit<BurstEvent,'id'>}
+export type Commit=(book:Book,message:string,options?:CommitOptions)=>void
 type Props={book:Book,commit:Commit,close:()=>void}
 export const actions={buy:'进货入库',sale:'销售开单',expense:'新增支出'}
 export const kindIcons={buy:PackageOpen,sale:ShoppingCart,expense:Wallet}
 function Field({label,wide=false,children}:{label:string,wide?:boolean,children:ReactNode}){
   return <label className={wide?'field wide':'field'}><span>{label}</span>{children}</label>
 }
-function TextField({label,value,set,placeholder='',wide=false,max=60}:{label:string,value:string,set:(s:string)=>void,placeholder?:string,wide?:boolean,max?:number}){
-  return <Field label={label} wide={wide}><input value={value} maxLength={max} onChange={e=>set(e.target.value)} placeholder={placeholder}/></Field>
+function TextField({label,value,set,placeholder='',wide=false,max=60,list}:{label:string,value:string,set:(s:string)=>void,placeholder?:string,wide?:boolean,max?:number,list?:string}){
+  return <Field label={label} wide={wide}><input value={value} maxLength={max} list={list} onChange={e=>set(e.target.value)} placeholder={placeholder}/></Field>
 }
 function MoneyField({label,value,set,wide=false}:{label:string,value:string,set:(v:string)=>void,wide?:boolean}){
   return <Field label={label} wide={wide}><div className="money-field"><span>¥</span><input inputMode="decimal" value={value} placeholder="0.00" onFocus={e=>e.target.select()} onChange={e=>set(e.target.value)}/></div></Field>
@@ -44,26 +46,27 @@ function ProductFields({p,change,inline=false}:{p:Product,change:(p:Product)=>vo
   </>
 }
 
-type EntryOptions={kind:Kind,existing?:Entry,cat?:string,product?:string}
+type EntryOptions={kind:Kind,existing?:Entry,prefill?:Entry,cat?:string,product?:string}
 export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Props){
   const old=initial.existing
+  const seed=old||initial.prefill
   const [kind,setKind]=useState(initial.kind)
   const buy=kind==='buy', sale=kind==='sale', expense=kind==='expense'
   const [id]=useState(()=>old?.id||uid())
   const [date,setDate]=useState(old?.date||localDate())
-  const [cat,setCat]=useState(old?.cat??initial.cat??(expense?'':'phone'))
+  const [cat,setCat]=useState(seed?.cat??initial.cat??(expense?'':'phone'))
   const options=(k:Kind,c:string)=>book.products.filter(p=>p.cat===c&&(k!=='buy'||p.tracked))
   const products=options(kind,cat)
-  const initialItem=initial.product||old?.product||products[0]?.id||''
+  const initialItem=initial.product||seed?.product||products[0]?.id||''
   const [pid,setPid]=useState(initialItem)
   const [fresh,setFresh]=useState(()=>blank(cat,buy))
   const creating=!expense&&!pid
   const product=creating?fresh:products.find(p=>p.id===pid)
-  const [qty,setQty]=useState(String(old?.qty??1))
-  const [fees,setFees]=useState(old?.fees?String(old.fees/100):'')
-  const [title,setTitle]=useState(old?.title||'')
-  const [party,setParty]=useState(old?.party||'')
-  const [note,setNote]=useState(old?.note||'')
+  const [qty,setQty]=useState(String(seed?.qty??1))
+  const [fees,setFees]=useState(seed?.fees?String(seed.fees/100):'')
+  const [title,setTitle]=useState(seed?.title||'')
+  const [party,setParty]=useState(seed?.party||'')
+  const [note,setNote]=useState(seed?.note||'')
   const [error,setError]=useState('')
   const [ledger]=useState(()=>calculate(book))
   const defaultPrice=(k:Kind,key:string)=>{
@@ -72,8 +75,24 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
     return price?String(price/100):''
   }
   const defaultCost=(key:string)=>ledger.rows.findLast(r=>r.kind==='sale'&&r.product===key)?.cost||0
-  const [price,setPrice]=useState(old?String(old.price/100):defaultPrice(kind,pid))
-  const [cost,setCost]=useState(()=>String((old?.cost??defaultCost(pid))/100))
+  const [price,setPrice]=useState(seed?String(seed.price/100):defaultPrice(kind,pid))
+  const [cost,setCost]=useState(()=>String((seed?.cost??defaultCost(pid))/100))
+
+  // Historical party suggestions (most recent first, matching kind prioritized)
+  const recentParties=useMemo(()=>{
+    const seen=new Set<string>()
+    const out:string[]=[]
+    for(let i=book.entries.length-1;i>=0;i--){
+      const e=book.entries[i]
+      if(e.kind===kind&&e.party&&!seen.has(e.party)){seen.add(e.party);out.push(e.party)}
+    }
+    for(let i=book.entries.length-1;i>=0;i--){
+      const e=book.entries[i]
+      if(e.party&&!seen.has(e.party)){seen.add(e.party);out.push(e.party)}
+    }
+    return out.slice(0,12)
+  },[book.entries,kind])
+
   function choose(k:Kind,c:string,key?:string){
     const chosen=key??options(k,c)[0]?.id??''
     setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'))
@@ -112,11 +131,12 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
         title:expense?title.trim():'',qty:expense?1:count,price:cents(price),fees:expense?0:cents(fees||'0'),
         cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim()}
       const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:fresh.price}):undefined)
-      commit(next,old?'单据已更新':kinds[kind]+'已记录')
+      const stampText=sale?'成交 ✓':buy?'入库 ✓':'已记 ✓'
+      commit(next,old?'单据已更新':kinds[kind]+'已记录',old?undefined:{burst:{label:stampText,tone:kind}})
     }catch(e){setError(failure(e))}
   }
   const previewTone=oversold||(sale&&price&&profit<0)?'warn':sale&&price&&profit>0?'good':'info'
-  return <Modal title={old?'编辑'+kinds[kind]+'单':actions[kind]} close={close}>
+  return <Modal title={old?'编辑'+kinds[kind]+'单':initial.prefill?'再记一笔 · '+kinds[kind]:actions[kind]} close={close}>
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
         {!old&&<Segmented size="lg" className="kind-switch" label="单据类型" value={kind}
@@ -153,7 +173,12 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             {sale&&!product?.tracked&&<MoneyField label="单位成本" value={cost} set={setCost}/>}
             <MoneyField label="额外开支（整单）" value={fees} set={setFees}/>
           </>}
-          <TextField label={expense?'收款方':sale?'客户':'供应商'} value={party} set={setParty} placeholder="选填"/>
+          <div className="field">
+            <span>{expense?'收款方':sale?'客户':'供应商'}</span>
+            <input value={party} maxLength={60} list="party-history" onChange={e=>setParty(e.target.value)} placeholder="选填，支持历史联想"/>
+            <datalist id="party-history">{recentParties.map(p=><option key={p} value={p}/>)}</datalist>
+            {recentParties.length>0&&!party&&<div className="party-chips">{recentParties.slice(0,4).map(p=><button key={p} type="button" onClick={()=>setParty(p)}>{p}</button>)}</div>}
+          </div>
           <TextField label="备注" value={note} set={setNote} wide placeholder="选填" max={250}/>
         </div>
         {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isFinite(amount)?money(amount,true):'—'}</b></span>
@@ -230,7 +255,7 @@ export function CategoryForm({book,commit,close,category}:{category?:Category}&P
   </Modal>
 }
 
-export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Props){
+export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()=>void,duplicate:()=>void}&Props){
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
   const [copied,setCopied]=useState(false)
@@ -277,13 +302,15 @@ export function Detail({book,commit,close,row:r,edit}:{row:Row,edit:()=>void}&Pr
           </div>
         </div>}
       </div>
-      {confirm&&<p className="negative">删除后将重新计算库存和利润，确定删除这笔流水吗？</p>}
+      {confirm&&<p className="negative">删除后将重新计算库存和利润（删除后 5 秒内可撤销），确定删除吗？</p>}
       <ErrorText error={error}/>
     </div>
     <div className="modal-foot">
       {confirm?<><button className="btn" onClick={()=>{setConfirm(false);setError('')}}>取消</button><button className="btn danger" onClick={()=>{
-        try{commit({...book,entries:book.entries.filter(e=>e.id!==r.id)},'流水已删除')}catch(e){setError(failure(e))}
-      }}>确认删除</button></>:<><button className="btn danger" onClick={()=>setConfirm(true)}><Trash2 size={16}/>删除</button><div className="spacer"/><button className="btn primary" onClick={edit}><Pencil size={16}/>编辑单据</button></>}
+        try{commit({...book,entries:book.entries.filter(e=>e.id!==r.id)},'流水已删除',{undoBook:book})}catch(e){setError(failure(e))}
+      }}>确认删除</button></>:<><button className="btn danger" onClick={()=>setConfirm(true)}><Trash2 size={15}/>删除</button><div className="spacer"/>
+        <button className="btn" onClick={duplicate} title="复制此单据信息快速再记一笔"><CopyPlus size={15}/>再记一笔</button>
+        <button className="btn primary" onClick={edit}><Pencil size={15}/>编辑</button></>}
     </div>
   </Modal>
 }

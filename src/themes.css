@@ -1,0 +1,94 @@
+/* =========================================================================
+   THREE DISTINCT ZERO-LAG THEMES:
+   1. doodle   — 涂鸦手账 · 简笔画风
+   2. cartoon  — Q 弹卡通商店风
+   3. japanese — 日式温暖日常风
+   ========================================================================= */
+
+/* 1. DOODLE SKETCHBOOK */
+[data-theme="doodle"]{
+  --bg:#faf7f0;--surface:#fffdf8;--surface-2:#f4efe2;--surface-hover:#f6f1e3;
+  --ink:#1e1d1a;--text:#3b3831;--muted:#757063;
+  --line:rgba(30,29,26,.11);--border:#1e1d1a;
+  --accent:#0f9d8a;--accent-ink:#1e1d1a;--accent-soft:#d5fbf3;
+  --radius:14px;--card-border:2px solid #1e1d1a;--card-shadow:4px 4px 0 #1e1d1a;
+  --btn-radius:10px;--btn-border:2px solid #1e1d1a;--btn-shadow:3px 3px 0 #1e1d1a;
+  --tip-bg:#fef9c3;--tip-border:2px solid #1e1d1a;--tip-shadow:4px 4px 0 #1e1d1a;
+  background-color:#faf7f0;
+  background-image:radial-gradient(rgba(30,29,26,.12) 1.1px,transparent 1.1px);
+  background-size:22px 22px;
+}
+[data-theme="doodle"] .nav-beam{top:auto;bottom:14px;height:8px;border-radius:3px;background:#fde047}
+[data-theme="doodle"] .btn.primary{background:#5eead4;color:#1e1d1a}
+[data-theme="doodle"] .btn:hover:not(:disabled){box-shadow:4px 4px 0 #1e1d1a;transform:translate(-1px,-1px)}
+[data-theme="doodle"] .btn:active:not(:disabled){box-shadow:1px 1px 0 #1e1d1a;transform:translate(2px,2px)}
+[data-theme="doodle"] .metric:hover{box-shadow:5px 5px 0 #1e1d1a;transform:translate(-1px,-1px)}
+[data-theme="doodle"] .hero-total .digits{background:linear-gradient(transparent 58%,rgba(253,224,71,.82) 58% 92%,transparent 92%);border-radius:4px}
+[data-theme="doodle"] .hero-total.is-negative .digits{background:linear-gradient(transparent 58%,rgba(251,113,133,.32) 58% 92%,transparent 92%)}
+[data-theme="doodle"] .seg{border:2px solid #1e1d1a;background:#f4efe2}
+[data-theme="doodle"] .seg-thumb{background:#fde047;border:1.5px solid #1e1d1a;box-shadow:1.5px 1.5px 0 #1e1d1a}
+[data-theme="doodle"] .badge{border:1.5px solid #1e1d1a}
+[data-theme="doodle"] .sale{background:#a7f3d0;color:#065f46}
+[data-theme="doodle"] .buy{background:#bae6fd;color:#075985}
+[data-theme="doodle"] .badge.expense{background:#fde68a;color:#92400e}
+
+/* 2. CARTOON POP-SHOP (3D Tactile Pressable UI) */
+[data-theme="cartoon"]{
+  --bg:#fffbf2;--surface:#ffffff;--surface-2:#f6f1e6;--surface-hover:#eff8ff;
+  --ink:#2d2638;--text:#494158;--muted:#7d748d;
+  --line:rgba(45,38,56,.1);--border:#2d2638;
+  --accent:#24a8ff;--accent-ink:#ffffff;--accent-soft:#e2f4ff;
+  --good:#11a874;--good-bg:#d8faec;
+  --red:#e11d48;--red-bg:#ffe4ea;
+  --warn:#d97706;--warn-bg:#fef3c7;
+  --radius:20px;--card-border:2.5px solid #2d2638;--card-shadow:0 5px 0 #2d2638;
+  --btn-radius:14px;--btn-border:2.5px solid #2d2638;--btn-shadow:0 4px 0 #2d2638;
+  --tip-bg:#ffffff;--tip-border:2.5px solid #2d2638;--tip-shadow:0 5px 0 #2d2638;
+  background:radial-gradient(600px 420px at 8% 8%,rgba(56,182,255,.09),transparent 70%),
+    radial-gradient(560px 380px at 92% 16%,rgba(255,210,63,.12),transparent 70%),#fffbf2;
+}
+[data-theme="cartoon"] header{border-bottom:2.5px solid #2d2638}
+[data-theme="cartoon"] .nav-beam{top:14px;bottom:14px;border-radius:999px;background:#38b6ff;border:2px solid #2d2638;box-shadow:0 3px 0 #2d2638}
+[data-theme="cartoon"] .nav-item.active{color:#ffffff}
+[data-theme="cartoon"] .hero-card{background:linear-gradient(125deg,#e4f6ff 0%,#ecfdf5 55%,#fff9e2 100%)}
+[data-theme="cartoon"] .btn.primary{background:#2bd999;color:#123026;box-shadow:0 4px 0 #168f64,0 5px 0 #2d2638}
+[data-theme="cartoon"] .btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 6px 0 #2d2638}
+[data-theme="cartoon"] .btn.primary:hover:not(:disabled){box-shadow:0 6px 0 #168f64,0 7px 0 #2d2638}
+[data-theme="cartoon"] .btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #2d2638}
+[data-theme="cartoon"] .metric:hover{transform:translateY(-3px);box-shadow:0 8px 0 #2d2638}
+[data-theme="cartoon"] .metric:active{transform:translateY(2px);box-shadow:0 2px 0 #2d2638}
+[data-theme="cartoon"] .seg{border:2px solid #2d2638;border-radius:999px;background:#f4efe6}
+[data-theme="cartoon"] .seg-thumb{border-radius:999px;background:#ffd23f;border:2px solid #2d2638;box-shadow:0 2px 0 #2d2638}
+[data-theme="cartoon"] .seg-lg,.seg-lg .seg-thumb{border-radius:14px}
+[data-theme="cartoon"] .account{background:#ffd23f;border:2px solid #2d2638;box-shadow:0 3px 0 #2d2638}
+[data-theme="cartoon"] .badge{border-radius:999px;border:1.5px solid #2d2638}
+[data-theme="cartoon"] .sale{background:#a7f3d0;color:#065f46}
+[data-theme="cartoon"] .buy{background:#bae6fd;color:#075985}
+[data-theme="cartoon"] .badge.expense{background:#fde68a;color:#92400e}
+
+/* 3. JAPANESE EDITORIAL DAILY LEDGER */
+[data-theme="japanese"]{
+  --bg:#f6f3ec;--surface:#ffffff;--surface-2:#f4f0e8;--surface-hover:#f7f4ed;
+  --ink:#262421;--text:#4a4640;--muted:#857f76;
+  --line:#ece6dc;--border:#ddd6c8;
+  --accent:#2c5e4f;--accent-ink:#ffffff;--accent-soft:#eaf3ef;
+  --good:#2c6e58;--good-bg:#e9f4ef;
+  --red:#bf4335;--red-bg:#faeae8;
+  --warn:#b5652c;--warn-bg:#f8eee3;
+  --blue:#3b5d7a;--blue-bg:#eaf0f6;
+  --violet:#695b82;--violet-bg:#f2eff7;
+  --radius:13px;--card-border:1px solid #e5dfd3;--card-shadow:0 4px 18px rgba(48,40,28,.045);
+  --btn-radius:9px;--btn-border:1px solid #d9d1c3;--btn-shadow:0 1px 2px rgba(48,40,28,.05);
+  --tip-bg:#fffdf9;--tip-border:1px solid #dcd4c5;--tip-shadow:0 8px 26px rgba(48,40,28,.1);
+}
+[data-theme="japanese"] header{background:#faf8f3;border-bottom:1px solid #e5dfd3}
+[data-theme="japanese"] .nav-beam{top:auto;bottom:-1px;height:2.5px;border-radius:2px;background:#2c5e4f}
+[data-theme="japanese"] .nav-item.active{color:#2c5e4f}
+[data-theme="japanese"] .hero-card{background:transparent;border:0;box-shadow:none;padding:12px 2px 6px}
+[data-theme="japanese"] .btn.primary{background:#2c5e4f;border-color:#2c5e4f;color:#fff}
+[data-theme="japanese"] .btn.primary:hover:not(:disabled){background:#234d40}
+[data-theme="japanese"] .btn:hover:not(:disabled){border-color:#bfb5a4;box-shadow:0 3px 10px rgba(48,40,28,.07)}
+[data-theme="japanese"] .metric:hover{border-color:#c8bfb0;box-shadow:0 8px 24px rgba(48,40,28,.08)}
+[data-theme="japanese"] .seg{border:1px solid #ded7c9;background:#f2ede4}
+[data-theme="japanese"] .seg-thumb{background:#ffffff;border:1px solid #d8d0c1;box-shadow:0 1px 3px rgba(48,40,28,.06)}
+[data-theme="japanese"] .thumb{border:1px solid #e5dfd3}

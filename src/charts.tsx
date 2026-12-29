@@ -1,10 +1,10 @@
-import {useId, useState, useRef, useEffect, type CSSProperties, type ReactNode} from 'react'
-import {Wallet,Package,ArrowUpRight,ArrowDownRight, ReceiptText, Coins,ChartSpline,ChartColumn, ChartPie, Plus, Activity, ChevronRight} from 'lucide-react'
-import {dayCount, shift, inside, money, fmt, summary, type Row, type Period, type Category} from './ledger'
+import {useId, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode} from 'react'
+import {Wallet,Package,ArrowUpRight,ArrowDownRight, ReceiptText, Coins,ChartSpline,ChartColumn, ChartPie, Plus, Activity, ChevronRight, Pin} from 'lucide-react'
+import {dayCount, shift, inside, money, fmt, summary, type Row, type Period, type Category, type Stock} from './ledger'
 import {accent, Dot, Empty, Segmented} from './ui'
+import type {Theme} from './themes'
 
 type Point=[number,number]
-// 水平相切的贝塞尔曲线，在相邻样本的范围内平滑插值。
 function curve(points:Point[]){
   const slopes=points.slice(1).map(([x,y],i)=>(y-points[i][1])/(x-points[i][0]))
   const tangent=(i:number)=>{
@@ -17,6 +17,25 @@ function curve(points:Point[]){
     return 'C'+[px+dx,py+dx*tangent(i-1),x-dx,y-dx*tangent(i),x,y].join(',')
   }).join('')
 }
+
+const palettes:Record<Theme,{
+  sales:string,costs:string,fees:string,value:string,profit:string,
+  cats:Record<string,string>
+}>={
+  doodle:{
+    sales:'#0ea5e9',costs:'#8b5cf6',fees:'#f59e0b',value:'#14b8a6',profit:'#8b5cf6',
+    cats:{'#3867f7':'#38bdf8','#11bda8':'#2dd4bf','#ffab45':'#facc15','#8d78f6':'#fb7185'}
+  },
+  cartoon:{
+    sales:'#24a8ff',costs:'#8b5cf6',fees:'#ff8a4c',value:'#1ec98c',profit:'#a78bfa',
+    cats:{'#3867f7':'#38b6ff','#11bda8':'#2bd999','#ffab45':'#ffd23f','#8d78f6':'#ff7a8a'}
+  },
+  japanese:{
+    sales:'#2c5e4f',costs:'#55718f',fees:'#d46a43',value:'#4a8573',profit:'#d46a43',
+    cats:{'#3867f7':'#2c5e4f','#11bda8':'#4a6b82','#ffab45':'#d46a43','#8d78f6':'#c59d5f'}
+  }
+}
+
 function Spark({values,color,bars}:{values:number[],color:string,bars:boolean}){
   const id=useId()
   const min=Math.min(...values), max=Math.max(...values)
@@ -25,13 +44,13 @@ function Spark({values,color,bars}:{values:number[],color:string,bars:boolean}){
   const path=curve(pts)
   const tip=pts.at(-1)!
   return <svg className="spark" viewBox="0 0 100 48" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".3"/><stop offset="1" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
+    <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".24"/><stop offset="1" stopColor={color} stopOpacity=".02"/></linearGradient></defs>
     {bars?values.map((v,i)=>{
       const h=3+35*(v-min)/(max-min||1),w=100/values.length
-      return <rect key={i} className="spark-bar" style={{'--bi':i} as CSSProperties} x={i*w} y={42-h} width={w*.62} height={h} rx={1.6} opacity={.48+h*.013} fill={color}/>
+      return <rect key={i} className="spark-bar" x={i*w} y={42-h} width={w*.64} height={h} rx={2} opacity={.52+h*.012} fill={color}/>
     }):<><path fill={'url(#'+id+')'} d={path+'L100 48H0Z'}/>
-    <path fill="none" stroke={color} strokeWidth="2.1" vectorEffect="non-scaling-stroke" d={path} strokeLinecap="round"/>
-    <circle cx={tip[0]} cy={tip[1]} r="2.8" fill="#ffffff" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" className="spark-end"/></>}
+    <path fill="none" stroke={color} strokeWidth="2.3" vectorEffect="non-scaling-stroke" d={path} strokeLinecap="round"/>
+    <circle cx={tip[0]} cy={tip[1]} r="2.8" fill="#ffffff" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke"/></>}
   </svg>
 }
 function points(rows:Row[],period:Period,interval:number){
@@ -44,11 +63,11 @@ function points(rows:Row[],period:Period,interval:number){
   return list.map(b=>({date:b.date,...summary(b.rows),value:b.rows.at(-1)?.value}))
 }
 type Metric='sales'|'costs'|'fees'|'value'
-const cards=[
-  {id:'sales',name:'销售总额',color:'#51dfff',Icon:Wallet,help:'所选时段的销售单总金额'},
-  {id:'costs',name:'已售成本',color:'#a48bff',Icon:Coins,help:'已售商品及服务的成本，点击查看利润明细'},
-  {id:'fees',name:'费用支出',color:'#ffad71',Icon:ReceiptText,help:'独立支出和进货、销售时登记的额外费用'},
-  {id:'value',name:'库存总值',color:'#42ebc0',Icon:Package,help:'当前在库商品按移动加权平均成本计价，与日期筛选无关'}
+const cardMeta=[
+  {id:'sales',name:'销售总额',Icon:Wallet,help:'所选时段的销售单总金额'},
+  {id:'costs',name:'已售成本',Icon:Coins,help:'已售商品及服务的成本，点击查看利润明细'},
+  {id:'fees',name:'费用支出',Icon:ReceiptText,help:'独立支出和进货、销售时登记的额外费用'},
+  {id:'value',name:'库存总值',Icon:Package,help:'当前在库商品按移动加权平均成本计价，与日期筛选无关'}
 ] as const
 const previous=(all:Row[],period:Period)=>{
   const span={from:shift(period.from,-dayCount(period)),to:shift(period.from,-1)}
@@ -58,12 +77,12 @@ function Change({current,old}:{current:number,old:number}){
   if(!old)return <span className="muted">较上期 —</span>
   const delta=(current-old)/Math.abs(old)*100
   const Arrow=delta>=0?ArrowUpRight:ArrowDownRight
-  return <>较上期 <b className={delta>=0?'good':'negative'}><Arrow size={15} strokeWidth={2.6}/>{Math.abs(delta).toFixed(1)}%</b></>
+  return <>较上期 <b className={delta>=0?'good':'negative'}><Arrow size={14} strokeWidth={2.5}/>{Math.abs(delta).toFixed(1)}%</b></>
 }
 
-function useAnimatedValue(amount:number,enabled:boolean,duration=620){
-  const prior=useRef(enabled?0:amount)
-  const [value,setValue]=useState(enabled?0:amount)
+function useAnimatedValue(amount:number,enabled:boolean,duration=460){
+  const prior=useRef(enabled?amount:amount)
+  const [value,setValue]=useState(amount)
   useEffect(()=>{
     if(!enabled){prior.current=amount;setValue(amount);return}
     const from=prior.current, start=performance.now()
@@ -71,7 +90,7 @@ function useAnimatedValue(amount:number,enabled:boolean,duration=620){
     let frame=0
     function tick(time:number){
       const t=Math.min(1,Math.max(0,(time-start)/duration))
-      prior.current=Math.round(amount+(from-amount)*(1-t)**4)
+      prior.current=Math.round(amount+(from-amount)*(1-t)**3)
       setValue(prior.current)
       if(t<1)frame=requestAnimationFrame(tick)
     }
@@ -82,7 +101,7 @@ function useAnimatedValue(amount:number,enabled:boolean,duration=620){
 }
 
 function Counter({amount,enabled,variant='hero'}:{amount:number,enabled:boolean,variant?:'hero'|'metric'}){
-  const value=useAnimatedValue(amount,enabled,variant==='hero'?660:540)
+  const value=useAnimatedValue(amount,enabled,variant==='hero'?500:420)
   const [int,frac]=fmt(Math.abs(value),true).split('.')
   if(variant==='metric'){
     return <><span>{value<0?'−':''}¥</span>{int}.{frac}</>
@@ -98,7 +117,7 @@ export function Profit({all,period,rows,show,motion,boost=0,inspect}:{all:Row[],
     lastBoost.current=boost
     if(!motion)return
     setPulsing(true)
-    const t=window.setTimeout(()=>setPulsing(false),950)
+    const t=window.setTimeout(()=>setPulsing(false),680)
     return ()=>clearTimeout(t)
   },[boost,motion])
   const polarity=profit<0?' is-negative':profit>0?' is-positive':''
@@ -110,16 +129,18 @@ export function Profit({all,period,rows,show,motion,boost=0,inspect}:{all:Row[],
     <div className="profit-sub">{show?<><Change current={profit} old={previous(all,period).profit}/><i/>净利率 <strong>{sales?(profit/sales*100).toFixed(2)+'%':'—'}</strong></>:'金额已隐藏'}</div>
   </>
 }
-export function Metrics({all,period,rows,qty,show,motion=true,onSelect}:{all:Row[],period:Period,rows:Row[],qty:number,show:boolean,motion?:boolean,onSelect:(id:Metric)=>void}){
+export function Metrics({all,period,rows,qty,show,motion=true,theme,onSelect}:{all:Row[],period:Period,rows:Row[],qty:number,show:boolean,motion?:boolean,theme:Theme,onSelect:(id:Metric)=>void}){
   const days=dayCount(period)
   const prev=previous(all,period)
   const totals={...summary(rows),value:all.at(-1)?.value||0}
   const samples=points(rows,period,Math.ceil(days/14))
   let last=all.findLast(r=>r.date<period.from)?.value||0
   const data=samples.map(p=>({...p,value:last=p.value??last}))
-  return <div className="metrics">{cards.map(({id,name,color,Icon,help},idx)=>{
-    return <button className="metric" key={id} style={{...accent(color),'--i':idx} as CSSProperties} onClick={()=>onSelect(id)} title={help}>
-      <span className="metric-head"><Icon size={17}/>{name}</span>
+  const pal=palettes[theme]
+  return <div className="metrics">{cardMeta.map(({id,name,Icon,help})=>{
+    const color=pal[id]
+    return <button className="metric" key={id} style={accent(color)} onClick={()=>onSelect(id)} title={help}>
+      <span className="metric-head"><span className="metric-ico"><Icon size={16}/></span>{name}</span>
       <strong className={'metric-number '+(String(Math.abs(totals[id])).length>=9?'compact':'')}>
         {show?<Counter amount={totals[id]} enabled={motion} variant="metric"/>:'••••••'}
       </strong>
@@ -135,18 +156,19 @@ function stepSize(range:number){
   const pow=10**Math.floor(Math.log10(single))
   return Math.max(1,Math.ceil(([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*pow>=single)??10)*pow))
 }
-export function Trend({rows,period,show,inspect}:{rows:Row[],period:Period,show:boolean,inspect:(p:Period)=>void}){
+export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period,show:boolean,theme:Theme,inspect:(p:Period)=>void}){
   const [bars,setBars]=useState(false)
   const [unit,setUnit]=useState<'day'|'week'>('day')
   const [hover,setHover]=useState<number|null>(null)
   const [active,setActive]=useState<'sales'|'profit'|null>(null)
   const gid=useId()
+  const pal=palettes[theme]
   const days=dayCount(period)
   const interval=Math.max(unit==='day'?1:7,Math.ceil(days/90))
   const series=points(rows,period,interval)
   const n=series.length
   const idx=hover!==null&&hover<n?hover:null
-  const lines=[cards[0],{id:'profit',name:'净利润',color:'#ad88ff'}] as const
+  const lines=[{id:'sales' as const,name:'销售额',color:pal.sales},{id:'profit' as const,name:'净利润',color:pal.profit}]
   const visible=lines.filter(l=>!active||l.id===active)
   const values=series.flatMap(d=>visible.map(c=>d[c.id]))
   const lo=Math.min(...values,0),hi=Math.max(...values,0)
@@ -164,8 +186,8 @@ export function Trend({rows,period,show,inspect}:{rows:Row[],period:Period,show:
   const hovered=idx!==null?series[idx]:null
   const hoveredMargin=hovered&&hovered.sales?((hovered.profit/hovered.sales)*100).toFixed(1)+'%':null
   return <section className="card trend">
-    <div className="card-head"><h2><Activity size={20}/>经营趋势</h2>
-      <div className="legend">{lines.map(l=><button key={l.id} onClick={()=>setActive(active===l.id?null:l.id)} aria-pressed={!active||active===l.id}><Dot color={l.color}/>{l.id==='sales'?'销售额':'净利润'}</button>)}</div>
+    <div className="card-head"><h2><Activity size={19}/>经营趋势</h2>
+      <div className="legend">{lines.map(l=><button key={l.id} onClick={()=>setActive(active===l.id?null:l.id)} aria-pressed={!active||active===l.id}><Dot color={l.color}/>{l.name}</button>)}</div>
       <Segmented value={bars?'bar':'line'} onChange={v=>setBars(v==='bar')} label="图表类型" className="chart-mode" options={[
         {id:'line',name:<ChartSpline size={15}/>,title:'曲线图'},
         {id:'bar',name:<ChartColumn size={15}/>,title:'柱状图'}
@@ -189,31 +211,36 @@ export function Trend({rows,period,show,inspect}:{rows:Row[],period:Period,show:
         const index=Math.round((n-1)*i/Math.max(labels-1,1))
         return <div key={i} className={'x-label '+(i%2===1&&i!==labels-1?'minor':'')+(idx===index?' active-x':'')} style={{left:x(index)+'%'}}>{shortDate(series[index].date)}</div>
       })}
-      <svg className={bars?'bars-svg':'line-svg'} viewBox="0 0 800 220" preserveAspectRatio="none" role="img" aria-label="销售额与净利润变化" key={unit+period.from+period.to+active+bars}>
+      <svg className={bars?'bars-svg':'line-svg'} viewBox="0 0 800 220" preserveAspectRatio="none" role="img" aria-label="销售额与净利润变化" key={unit+period.from+period.to+active+bars+theme}>
         {bars&&idx!==null&&<rect className="col-beam" x={x(idx)*8-Math.min(34,400/n)} y={0} width={Math.min(68,800/n)} height={220} rx={6}/>}
         {visible.map((l,li)=>{
           const id=gid+l.id
           const bw=Math.min(24,630/n/visible.length)
           if(bars)return <g key={id}>
-            <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={l.color}/><stop offset="1" stopColor={l.color} stopOpacity=".24"/></linearGradient></defs>
             {series.map((p,i)=>{
               const h=Math.abs(y(p[l.id])-y(0))*2.2
               const yPos=Math.min(y(0),y(p[l.id]))*2.2
               return <rect key={i} className={'bar-rect'+(idx===i?' hot':'')+(p[l.id]<0?' neg':'')}
-                style={{'--bi':Math.min(i,24)} as CSSProperties}
+                style={{'--bi':Math.min(i,18)} as CSSProperties}
                 x={x(i)*8+(li-visible.length/2)*bw} y={yPos}
-                width={bw*.85} height={h} rx={Math.min(bw*.25,3.5)}
-                fill={'url(#'+id+')'} opacity={idx!==null&&idx!==i?.44:1}/>
+                width={bw*.84} height={h} rx={Math.min(bw*.26,4)}
+                fill={l.color} opacity={idx!==null&&idx!==i?.38:.88}/>
             })}
           </g>
           const path=curve(series.map((p,i)=>[x(i)*8,y(p[l.id])*2.2]))
+          const hatchId=id+'h'
           return <g key={id}>
-            <defs><linearGradient id={id} x2="0" y2="1">
-              <stop stopColor={l.color} stopOpacity={l.id==='sales'?.38:.28}/>
-              <stop offset="1" stopColor={l.color} stopOpacity=".008"/>
-            </linearGradient></defs>
-            <path d={path+'L800 '+y(0)*2.2+'H0Z'} fill={n===1?'none':'url(#'+id+')'}/>
-            <path className="trace" d={path} fill="none" stroke={l.color} strokeWidth="2.7" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+            <defs>
+              <linearGradient id={id} x2="0" y2="1">
+                <stop stopColor={l.color} stopOpacity={theme==='japanese'?.14:.22}/>
+                <stop offset="1" stopColor={l.color} stopOpacity=".01"/>
+              </linearGradient>
+              {theme==='doodle'&&<pattern id={hatchId} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+                <line x1="0" y1="0" x2="0" y2="8" stroke={l.color} strokeWidth="1.5" strokeOpacity=".24"/>
+              </pattern>}
+            </defs>
+            <path d={path+'L800 '+y(0)*2.2+'H0Z'} fill={n===1?'none':theme==='doodle'?`url(#${hatchId})`:`url(#${id})`}/>
+            <path className="trace" d={path} fill="none" stroke={l.color} strokeWidth={theme==='japanese'?'2.2':'2.8'} strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
           </g>
         })}
       </svg>
@@ -224,6 +251,7 @@ export function Trend({rows,period,show,inspect}:{rows:Row[],period:Period,show:
       {idx!==null&&hovered&&<>
         <div className="crosshair" style={{left:x(idx)+'%'}}/>
         <div className={'tip'+(x(idx)>54?' flip':'')} style={{left:x(idx)+'%'}}>
+          {theme==='doodle'&&<Pin size={14} className="tip-pin" aria-hidden="true"/>}
           <div className="tip-head">
             <b>{shortDate(hovered.date)}{interval>1?' – '+shortDate(end(idx)):''}</b>
             {hovered.count>0&&<em>{hovered.count} 笔</em>}
@@ -237,23 +265,49 @@ export function Trend({rows,period,show,inspect}:{rows:Row[],period:Period,show:
   </section>
 }
 
-export function Breakdown({rows,categories,show,select,add}:{add:()=>void,rows:Row[],categories:Category[],show:boolean,select:(c:string)=>void}){
+export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,add}:{
+  add:()=>void,rows:Row[],stocks:Stock[],categories:Category[],show:boolean,theme:Theme,
+  select:(c:string)=>void,onProduct:(s:Stock)=>void
+}){
   const [mode,setMode]=useState<'sales'|'count'>('sales')
+  const [rankTab,setRankTab]=useState<'profit'|'stock'>('profit')
   const [hover,setHover]=useState<string>()
-  const gid=useId()
+  const pal=palettes[theme]
   const totals=summary(rows)
   const total=totals[mode]
   let from=0
   const segments=categories.map(c=>{
     const data=summary(rows.filter(r=>r.cat===c.id))
     const pct=total?data[mode]/total*100:0
-    const palette:Record<string,string>={'#3867f7':'#41d6ff','#11bda8':'#52e8bb','#ffab45':'#ffaf69','#8d78f6':'#a181ff'}
-    const s={...c,...data,from,pct,color:palette[c.color]||c.color}
+    const s={...c,...data,from,pct,color:pal.cats[c.color]||c.color}
     from+=pct
     return s
   })
   const focus=segments.find(c=>c.id===hover)
+
+  // Top products by profit (within period) or tied-up stock value (current)
+  const topProducts=useMemo(()=>{
+    if(rankTab==='stock'){
+      return stocks.filter(s=>s.item.tracked&&s.value>0)
+        .sort((a,b)=>b.value-a.value).slice(0,3)
+        .map(s=>({stock:s,label:s.item.name,amount:s.value,sub:`在库 ${s.qty}${s.item.unit}`}))
+    }
+    const map=new Map<string,{stock?:Stock,name:string,profit:number,qty:number,unit:string}>()
+    for(const r of rows){
+      if(r.kind!=='sale'||!r.product||!r.item)continue
+      const prev=map.get(r.product)||{stock:stocks.find(s=>s.item.id===r.product),name:r.item.name,profit:0,qty:0,unit:r.item.unit}
+      prev.profit+=r.profit;prev.qty+=r.qty
+      map.set(r.product,prev)
+    }
+    return [...map.values()].filter(v=>v.stock&&v.profit>0)
+      .sort((a,b)=>b.profit-a.profit).slice(0,3)
+      .map(v=>({stock:v.stock!,label:v.name,amount:v.profit,sub:`售 ${v.qty}${v.unit}`}))
+  },[rows,stocks,rankTab])
+  const maxRank=topProducts[0]?.amount||1
+
+  const strokeOutline=theme==='doodle'?'#1e1d1a':theme==='cartoon'?'#2d2638':'none'
   const center=(a:ReactNode,b:string,sub?:string)=><div className="ring-text" key={focus?.id||'all'}><strong>{a}</strong><span>{b}</span>{sub&&<small>{sub}</small>}</div>
+
   return <section className="card breakdown">
     <div className="card-head">
       <h2><ChartPie size={19}/>项目占比</h2>
@@ -263,45 +317,47 @@ export function Breakdown({rows,categories,show,select,add}:{add:()=>void,rows:R
       ]}/>
       <button className="icon-btn" title="新增项目分类" onClick={add}><Plus size={17}/></button>
     </div>
-    {!total||!show?<Empty>{!show?'金额已隐藏':'暂无销售数据'}</Empty>:<div className="composition">
-      <div className="ring">
-        <svg viewBox="0 0 220 220" role="img" aria-label="各项目销售占比环形图">
-          <defs>
-            <linearGradient id={gid+'sweep'} x1="0" y1="0" x2="1" y2="1">
-              <stop stopColor="#64dcff" stopOpacity=".28"/>
-              <stop offset="1" stopColor="#64dcff" stopOpacity="0"/>
-            </linearGradient>
-          </defs>
-          <g className="calibration" fill="none" stroke="#87d9ff">
-            <path d="M110 110 L110 4 A106 106 0 0 1 185 35 Z" fill={'url(#'+gid+'sweep)'} stroke="none" opacity=".48"/>
-            <circle cx="110" cy="110" r="106" strokeWidth="2" strokeDasharray="1 4.55" opacity=".45"/>
-            <circle cx="110" cy="110" r="101" opacity=".2"/>
-            <circle cx="110" cy="110" r="63" opacity=".24"/>
-            <circle cx="110" cy="110" r="58" opacity=".52" strokeWidth="3" strokeDasharray=".7 3.1"/>
-          </g>
-          {segments.filter(c=>c.pct>0).map((c,i)=>{
-            const gap=c.pct===100?0:Math.min(1.35,c.pct*.22)
-            const id=gid+i
-            const active=hover===c.id
-            const segment={pathLength:100,cx:110,cy:110,fill:'none',strokeDasharray:(c.pct-gap)+' '+(100-c.pct+gap),strokeDashoffset:-c.from-gap/2}
-            return <g key={c.id} transform="rotate(-90 110 110)" opacity={!hover||active?1:.3} className={'slice'+(active?' active':'')}
-              onMouseEnter={()=>setHover(c.id)} onMouseLeave={()=>setHover(undefined)} onClick={()=>select(c.id)}>
-              <defs><linearGradient id={id} x1="0" y1=".1" x2="1" y2="1">
-                <stop stopColor={c.color}/><stop offset=".58" stopColor={c.color} stopOpacity=".88"/><stop offset="1" stopColor={c.color} stopOpacity=".63"/>
-              </linearGradient></defs>
-              <circle {...segment} r={82} stroke={c.color} strokeWidth={active?'24':'19'} className="aura"/>
-              <circle {...segment} r={82} stroke={'url(#'+id+')'} strokeWidth={active?26:20}/>
-              <circle {...segment} r={92} stroke={c.color} strokeWidth={active?'2.8':'2.2'}/>
-              <circle {...segment} r={70} stroke={c.color} strokeWidth="1.25" opacity=".7"/>
-            </g>
-          })}
-        </svg>
-        {focus?center(focus.pct.toFixed(1)+'%',focus.name,mode==='sales'?money(focus.sales):focus.count+' 笔'):center(totals.count,'销售笔数')}
+    {!total||!show?<Empty>{!show?'金额已隐藏':'暂无销售数据'}</Empty>:<>
+      <div className="composition">
+        <div className="ring">
+          <svg viewBox="0 0 220 220" role="img" aria-label="各项目销售占比环形图">
+            <circle cx="110" cy="110" r="82" fill="none" stroke="var(--ring-track)" strokeWidth="22"/>
+            {segments.filter(c=>c.pct>0).map(c=>{
+              const gap=c.pct===100?0:Math.min(1.4,c.pct*.22)
+              const active=hover===c.id
+              const segment={pathLength:100,cx:110,cy:110,fill:'none',strokeDasharray:(c.pct-gap)+' '+(100-c.pct+gap),strokeDashoffset:-c.from-gap/2}
+              return <g key={c.id} transform="rotate(-90 110 110)" opacity={!hover||active?1:.36} className={'slice'+(active?' active':'')}
+                onMouseEnter={()=>setHover(c.id)} onMouseLeave={()=>setHover(undefined)} onClick={()=>select(c.id)}>
+                <circle {...segment} r={82} stroke={c.color} strokeWidth={active?27:22}/>
+              </g>
+            })}
+            {strokeOutline!=='none'&&<>
+              <circle cx="110" cy="110" r="93" fill="none" stroke={strokeOutline} strokeWidth="2"/>
+              <circle cx="110" cy="110" r="71" fill="none" stroke={strokeOutline} strokeWidth="2"/>
+            </>}
+          </svg>
+          {focus?center(focus.pct.toFixed(1)+'%',focus.name,mode==='sales'?money(focus.sales):focus.count+' 笔'):center(totals.count,'销售笔数')}
+        </div>
+        <div className="segments">{segments.map(c=><button key={c.id} className={hover===c.id?'active-seg':''} style={accent(c.color)}
+          onClick={()=>select(c.id)} onMouseEnter={()=>setHover(c.id)} onMouseLeave={()=>setHover(undefined)} title={c.name+'  '+money(c.sales)+' · '+c.count+' 笔'}>
+          <Dot color={c.color}/><span>{c.name}</span><small>{mode==='sales'?money(c.sales):c.count+' 笔'}</small><b>{c.pct.toFixed(1)}%</b>
+        </button>)}</div>
       </div>
-      <div className="segments">{segments.map(c=><button key={c.id} className={hover===c.id?'active-seg':''} style={accent(c.color)}
-        onClick={()=>select(c.id)} onMouseEnter={()=>setHover(c.id)} onMouseLeave={()=>setHover(undefined)} title={c.name+'  '+money(c.sales)+' · '+c.count+' 笔'}>
-        <Dot color={c.color}/><span>{c.name}</span><small>{mode==='sales'?money(c.sales):c.count+' 笔'}</small><b>{c.pct.toFixed(1)}%</b>
-      </button>)}</div>
-    </div>}
+      {topProducts.length>0&&<div className="rank-strip">
+        <div className="rank-head">
+          <span>单品洞察</span>
+          <div className="rank-tabs">
+            <button type="button" className={rankTab==='profit'?'on':''} onClick={()=>setRankTab('profit')}>利润榜</button>
+            <button type="button" className={rankTab==='stock'?'on':''} onClick={()=>setRankTab('stock')}>压货榜</button>
+          </div>
+        </div>
+        <div className="rank-list">{topProducts.map((p,i)=><button key={p.stock.item.id} type="button" className="rank-item" onClick={()=>onProduct(p.stock)} title={'查看 '+p.label+' 相关流水'}>
+          <em className="rank-no">{i+1}</em>
+          <span className="rank-name">{p.label}</span>
+          <span className="rank-bar" aria-hidden="true"><i style={{width:Math.max(14,Math.round(p.amount/maxRank*100))+'%'}}/></span>
+          <b>{money(p.amount)}</b>
+        </button>)}</div>
+      </div>}
+    </>}
   </section>
 }

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','盈记进销存-星航Pro版.html')\"",
+    "build": "tsc --noEmit && vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','盈记进销存-轻享手账版.html')\"",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
