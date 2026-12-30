@@ -34,20 +34,32 @@ export function buildTemplateCsv(today = localDate()){
   return '\uFEFF' + rows.map(r => r.map(quote).join(',')).join('\r\n')
 }
 
-export function parseCsvMatrix(raw: string): string[][]{
+export type CsvRow = {rowNum: number, cells: string[]}
+export type CsvMatrix = {rows: CsvRow[], unclosedQuote: boolean}
+
+export function parseCsvMatrix(raw: string): CsvMatrix{
   const text = raw.replace(/^\uFEFF/, '')
-  const rows: string[][] = []
+  const rows: CsvRow[] = []
   let row: string[] = []
   let field = ''
   let inQuotes = false
+  let line = 1
+  let rowStartLine = 1
   for(let i = 0; i < text.length; i++){
     const ch = text[i]
     if(inQuotes){
       if(ch === '"'){
         if(text[i + 1] === '"'){ field += '"'; i++ }
         else inQuotes = false
-      }else field += ch
-    }else if(ch === '"' && !field.length){
+      }else if(ch === '\r' || ch === '\n'){
+        if(ch === '\r' && text[i + 1] === '\n'){ field += '\r\n'; i++ }
+        else field += ch
+        line++
+      }else{
+        field += ch
+      }
+    }else if(ch === '"' && !field.trim().length){
+      field = ''
       inQuotes = true
     }else if(ch === ','){
       row.push(field.trim())
@@ -55,16 +67,18 @@ export function parseCsvMatrix(raw: string): string[][]{
     }else if(ch === '\r' || ch === '\n'){
       if(ch === '\r' && text[i + 1] === '\n') i++
       row.push(field.trim())
-      if(row.some(c => c !== '')) rows.push(row)
+      if(row.some(c => c !== '')) rows.push({rowNum: rowStartLine, cells: row})
       row = []
       field = ''
+      line++
+      rowStartLine = line
     }else{
       field += ch
     }
   }
   row.push(field.trim())
-  if(row.some(c => c !== '')) rows.push(row)
-  return rows
+  if(inQuotes || row.some(c => c !== '')) rows.push({rowNum: rowStartLine, cells: row})
+  return {rows, unclosedQuote: inQuotes}
 }
 
 const headerAliases: Record<string, string[]> = {
@@ -72,43 +86,74 @@ const headerAliases: Record<string, string[]> = {
   date: ['业务日期','日期','交易日期'],
   time: ['时间','交易时间'],
   cat: ['项目分类','分类','项目'],
+  tracked: ['库存管理','商品形态'],
   name: ['商品或支出名称','项目或型号','商品名称','名称','商品/项目','商品'],
   spec: ['规格配置','配置或规格','规格','配置','规格/说明'],
   color: ['颜色香型','颜色或香型','颜色','香型'],
   unit: ['单位','计量单位'],
   qty: ['数量'],
   price: ['单价','销售单价','进货单价','金额','费用金额'],
+  amount: ['交易金额','金额','费用金额'],
   cost: ['单位成本','服务成本'],
+  cogs: ['已售成本'],
   fees: ['额外开支','随单费用','额外费用'],
   party: ['往来方','客户/供应商','客户','供应商','收款方'],
   note: ['备注','说明']
+}
+
+function unquoteFormula(s: string){
+  return s.replace(/^'(?=[\s]*[=+@-])/, '')
+}
+
+function cell(r: string[], idx: number){
+  return unquoteFormula(idx >= 0 ? (r[idx] ?? '') : '').trim()
+}
+
+function normCat(s: string){
+  return s.trim().slice(0, 16).trim()
+}
+
+function normProd(s: string){
+  return s.trim().slice(0, 60).trim()
 }
 
 function cleanMoney(s: string){
   return s.replace(/[¥￥,\s]/g, '').replace(/^'/, '')
 }
 
-function normalizeDate(raw: string): string | null{
+function normalizeDate(raw: string): {date: string, time: string | null, sortTime: string | null} | null{
   const s = raw.replace(/^'/, '').trim().replaceAll('/', '-').replaceAll('.', '-')
-  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+\d{1,2}:\d{2})?$/)
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/)
   if(!m) return null
   const y = m[1], mo = m[2].padStart(2, '0'), d = m[3].padStart(2, '0')
   const iso = `${y}-${mo}-${d}`
   const check = new Date(iso + 'T12:00:00')
   if(Number.isNaN(check.getTime()) || localDate(check) !== iso) return null
-  return iso
+  if(m[4] !== undefined){
+    const hh = Number(m[4]), mm = Number(m[5]), ss = m[6] !== undefined ? Number(m[6]) : 0
+    if(hh > 23 || mm > 59 || ss > 59) return null
+    const hhStr = String(hh).padStart(2, '0')
+    const mmStr = String(mm).padStart(2, '0')
+    const ssStr = String(ss).padStart(2, '0')
+    return {date: iso, time: `${hhStr}:${mmStr}`, sortTime: `${hhStr}:${mmStr}:${ssStr}`}
+  }
+  return {date: iso, time: null, sortTime: null}
 }
 
-function normalizeTime(raw: string, fallbackIndex: number): string{
+function normalizeTime(raw: string): {time: string, sortTime: string} | null{
   const s = raw.replace(/^'/, '').trim()
-  const m = s.match(/^(\d{1,2}):(\d{2})$/)
-  if(m){
-    const hh = Number(m[1]), mm = Number(m[2])
-    if(hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59){
-      return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0')
-    }
-  }
-  const mins = (9 * 60 + fallbackIndex * 3) % (23 * 60)
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
+  if(!m) return null
+  const hh = Number(m[1]), mm = Number(m[2]), ss = m[3] !== undefined ? Number(m[3]) : 0
+  if(hh > 23 || mm > 59 || ss > 59) return null
+  const hhStr = String(hh).padStart(2, '0')
+  const mmStr = String(mm).padStart(2, '0')
+  const ssStr = String(ss).padStart(2, '0')
+  return {time: `${hhStr}:${mmStr}`, sortTime: `${hhStr}:${mmStr}:${ssStr}`}
+}
+
+function fallbackTime(indexInDay: number): string{
+  const mins = Math.min(23 * 60 + 59, 9 * 60 + indexInDay * 3)
   return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')
 }
 
@@ -120,17 +165,40 @@ function parseKind(raw: string): Kind | null{
   return null
 }
 
+function parseTracked(raw: string): boolean | null | 'invalid'{
+  const s = raw.trim().toLowerCase()
+  if(!s) return null
+  if(s === '实物' || s === '实物商品' || s === '库存' || s === 'tracked' || s === 'true' || s === '是') return true
+  if(s === '服务' || s === '服务项目' || s === '非库存' || s === 'service' || s === 'false' || s === '否') return false
+  return 'invalid'
+}
+
 const defaultUnit: Record<string, string> = {phone: '台', wine: '瓶', invoice: '笔'}
 
 export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportMode, today = localDate()): ImportResult{
-  const matrix = parseCsvMatrix(csvText)
-  if(matrix.length < 2){
+  const parsed = parseCsvMatrix(csvText)
+  if(parsed.unclosedQuote){
+    const lastRowNum = parsed.rows.at(-1)?.rowNum ?? 1
+    return {
+      ok: false,
+      errors: [{row: lastRowNum, message: 'CSV 存在未闭合的双引号，请检查表格格式'}],
+      preview: [],
+      stats: {totalRows: 0, newCategories: 0, newProducts: 0, newEntries: 0}
+    }
+  }
+  if(parsed.rows.length < 2){
     return {ok: false, errors: [{row: 1, message: '表格内容为空，请至少填写 1 行数据（保留第 1 行表头）'}], preview: [], stats: {totalRows: 0, newCategories: 0, newProducts: 0, newEntries: 0}}
   }
-  const headers = matrix[0].map(h => h.replace(/\s+/g, ''))
+  const headerRow = parsed.rows[0]
+  const headers = headerRow.cells.map(h => unquoteFormula(h).replace(/\s+/g, ''))
   const col: Record<string, number> = {}
   for(const [key, aliases] of Object.entries(headerAliases)){
-    col[key] = headers.findIndex(h => aliases.some(a => a.replace(/\s+/g, '') === h))
+    let found = -1
+    for(const alias of aliases){
+      const idx = headers.indexOf(alias.replace(/\s+/g, ''))
+      if(idx >= 0){ found = idx; break }
+    }
+    col[key] = found
   }
   const missing: string[] = []
   if(col.kind < 0) missing.push('单据类型')
@@ -140,7 +208,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
   if(missing.length){
     return {
       ok: false,
-      errors: [{row: 1, message: '表头缺少必要列：' + missing.join('、') + '。请先下载标准示例表格核对列名。'}],
+      errors: [{row: headerRow.rowNum, message: '表头缺少必要列：' + missing.join('、') + '。请先下载标准示例表格核对列名。'}],
       preview: [],
       stats: {totalRows: 0, newCategories: 0, newProducts: 0, newEntries: 0}
     }
@@ -158,78 +226,118 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
   const catByName = new Map(base.categories.map(c => [c.name.trim(), c.id]))
   const prodKey = (cat: string, name: string, spec: string, color: string) =>
     JSON.stringify([cat, name, spec, color].map(s => s.toLowerCase().trim()))
+  const buyKey = (catName: string, name: string, spec: string, color: string) =>
+    JSON.stringify([catName, name.toLowerCase(), spec.toLowerCase(), color.toLowerCase()])
   const prodByKey = new Map<string, Product>(base.products.map(p => [prodKey(p.cat, p.name, p.spec, p.color), p]))
 
-  // First pass: check which new products ever appear as 'buy' so we know tracked vs service accurately
+  // First pass: check which products ever appear as 'buy' so tracked vs service classification is order-independent
   const boughtKeys = new Set<string>()
-  const dataRows = matrix.slice(1)
-  for(const r of dataRows){
-    const k = parseKind(r[col.kind] || '')
+  const dataRows = parsed.rows.slice(1)
+  for(const {cells: r} of dataRows){
+    const k = parseKind(cell(r, col.kind))
     if(k === 'buy'){
-      const catLabel = (col.cat >= 0 ? r[col.cat] : '').trim() || '其他项目'
-      const name = (r[col.name] || '').trim()
-      const spec = (col.spec >= 0 ? r[col.spec] : '').trim()
-      const color = (col.color >= 0 ? r[col.color] : '').trim()
-      if(name) boughtKeys.add([catLabel, name, spec, color].map(s => s.toLowerCase().trim()).join('|'))
+      const catLabel = normCat(cell(r, col.cat)) || '其他项目'
+      const name = normProd(cell(r, col.name))
+      const spec = normProd(cell(r, col.spec))
+      const color = normProd(cell(r, col.color))
+      if(name) boughtKeys.add(buyKey(catLabel, name, spec, color))
     }
   }
 
+  type ParsedItem = {entry: Entry, sortTime: string | null}
   const errors: ImportError[] = []
   const preview: ImportPreviewRow[] = []
-  const newEntries: Entry[] = []
+  const parsedItems: ParsedItem[] = []
   let newCategories = 0
   let newProducts = 0
 
-  dataRows.forEach((r, idx) => {
-    const excelRow = idx + 2
-    const get = (k: string) => (col[k] >= 0 ? (r[col[k]] ?? '') : '').replace(/^'/, '').trim()
+  for(const {rowNum: excelRow, cells: r} of dataRows){
+    const get = (k: string) => cell(r, col[k])
     const kind = parseKind(get('kind'))
     if(!kind){
       errors.push({row: excelRow, message: `单据类型「${get('kind') || '空'}」无效，请填写：进货、销售 或 支出`})
-      return
+      continue
     }
-    const date = normalizeDate(get('date'))
-    if(!date){
+    const dt = normalizeDate(get('date'))
+    if(!dt){
       errors.push({row: excelRow, message: `业务日期「${get('date') || '空'}」无效，请使用 YYYY-MM-DD 格式`})
-      return
+      continue
     }
+    const date = dt.date
     if(date > today){
       errors.push({row: excelRow, message: `业务日期「${date}」晚于今天（${today}），请检查日期`})
-      return
+      continue
     }
-    const name = get('name')
+    const name = normProd(get('name'))
     if(!name){
       errors.push({row: excelRow, message: '缺少商品或支出名称'})
-      return
+      continue
     }
-    const priceStr = cleanMoney(get('price'))
+    const rawPrice = get('price') || (kind === 'expense' ? get('amount') : '')
+    const priceStr = cleanMoney(rawPrice)
     let priceCents = 0
     try{
       priceCents = cents(priceStr)
       if(kind === 'expense' && priceCents <= 0) throw Error('支出金额必须大于 0')
     }catch(e){
-      errors.push({row: excelRow, message: `单价/金额「${get('price') || '空'}」无效：${failure(e)}`})
-      return
+      errors.push({row: excelRow, message: `单价/金额「${rawPrice || '空'}」无效：${failure(e)}`})
+      continue
     }
     let qty = 1
-    if(kind !== 'expense'){
+    if(kind === 'expense'){
+      const qtyStr = get('qty').replace(/,/g, '')
+      if(qtyStr && qtyStr !== '1'){
+        errors.push({row: excelRow, message: `支出单的数量「${get('qty')}」仅支持为空或 1，请直接填写支出总金额`})
+        continue
+      }
+    }else{
       const qtyStr = get('qty').replace(/,/g, '')
       if(!/^\d+$/.test(qtyStr) || Number(qtyStr) <= 0 || Number(qtyStr) > 999999){
         errors.push({row: excelRow, message: `数量「${get('qty') || '空'}」必须为正整数`})
-        return
+        continue
       }
       qty = Number(qtyStr)
     }
     let feesCents = 0
-    if(kind !== 'expense' && get('fees')){
-      try{ feesCents = cents(cleanMoney(get('fees'))) }
-      catch(e){ errors.push({row: excelRow, message: `额外开支「${get('fees')}」无效：${failure(e)}`}); return }
+    const rawFees = get('fees')
+    if(rawFees){
+      try{ feesCents = cents(cleanMoney(rawFees)) }
+      catch(e){ errors.push({row: excelRow, message: `额外开支「${rawFees}」无效：${failure(e)}`}); continue }
+      if(kind === 'expense' && feesCents !== 0){
+        errors.push({row: excelRow, message: `支出单不支持填写非零额外开支「${rawFees}」，请合并到支出金额或拆为独立支出`})
+        continue
+      }
     }
     let costCents = 0
-    const rawCost = get('cost')
-    if(kind === 'sale' && rawCost){
-      try{ costCents = cents(cleanMoney(rawCost)) }
-      catch(e){ errors.push({row: excelRow, message: `单位成本「${rawCost}」无效：${failure(e)}`}); return }
+    let hasPositiveCost = false
+    if(kind === 'sale'){
+      if(col.cost >= 0){
+        const rawCost = get('cost')
+        if(rawCost){
+          try{ costCents = cents(cleanMoney(rawCost)) }
+          catch(e){ errors.push({row: excelRow, message: `单位成本「${rawCost}」无效：${failure(e)}`}); continue }
+          hasPositiveCost = costCents > 0
+        }
+      }else if(col.cogs >= 0){
+        const rawCogs = get('cogs')
+        if(rawCogs){
+          let cogsCents = 0
+          try{ cogsCents = cents(cleanMoney(rawCogs)) }
+          catch(e){ errors.push({row: excelRow, message: `已售成本「${rawCogs}」无效：${failure(e)}`}); continue }
+          costCents = Math.round(cogsCents / qty)
+          hasPositiveCost = cogsCents > 0
+        }
+      }
+    }
+
+    let explicitTracked: boolean | null = null
+    if(kind !== 'expense'){
+      const parsedTracked = parseTracked(get('tracked'))
+      if(parsedTracked === 'invalid'){
+        errors.push({row: excelRow, message: `库存管理「${get('tracked')}」无效，请填写：实物、服务 或留空`})
+        continue
+      }
+      explicitTracked = parsedTracked
     }
 
     const rawCat = get('cat')
@@ -239,7 +347,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       catId = ''
       resolvedCatName = '公共费用'
     }else{
-      const catLabel = rawCat || '其他项目'
+      const catLabel = normCat(rawCat) || '其他项目'
       resolvedCatName = catLabel
       const existingCat = catByName.get(catLabel)
       if(existingCat){
@@ -247,7 +355,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       }else{
         catId = uid()
         const color = colors[base.categories.length % colors.length]
-        base.categories.push({id: catId, name: catLabel.slice(0, 16), color})
+        base.categories.push({id: catId, name: catLabel, color})
         catByName.set(catLabel, catId)
         newCategories++
       }
@@ -256,21 +364,31 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
     let productId = ''
     let isService = false
     if(kind !== 'expense'){
-      const spec = get('spec')
-      const color = get('color')
+      const spec = normProd(get('spec'))
+      const color = normProd(get('color'))
       const key = prodKey(catId, name, spec, color)
       let product = prodByKey.get(key)
       if(!product){
-        const hasBuy = boughtKeys.has([resolvedCatName, name, spec, color].map(s => s.toLowerCase().trim()).join('|'))
-        const tracked = kind === 'buy' || (catId !== 'invoice' && (hasBuy || !rawCost))
-        const unit = get('unit') || defaultUnit[catId] || (tracked ? '件' : '笔')
+        const hasBuy = boughtKeys.has(buyKey(resolvedCatName, name, spec, color))
+        const tracked = explicitTracked !== null
+          ? explicitTracked
+          : hasBuy
+            ? true
+            : catId === 'invoice'
+              ? false
+              : !hasPositiveCost
+        if(kind === 'buy' && !tracked){
+          errors.push({row: excelRow, message: `「${name}」是服务项目，无法登记进货入库`})
+          continue
+        }
+        const unit = get('unit').slice(0, 6).trim() || defaultUnit[catId] || (tracked ? '件' : '笔')
         product = {
           id: uid(),
           cat: catId,
-          name: name.slice(0, 60),
-          spec: spec.slice(0, 60),
-          color: color.slice(0, 60),
-          unit: unit.slice(0, 6),
+          name,
+          spec,
+          color,
+          unit,
           tracked,
           warning: tracked ? 3 : 0,
           price: kind === 'sale' ? priceCents : 0
@@ -278,26 +396,31 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
         base.products.push(product)
         prodByKey.set(key, product)
         newProducts++
+      }else if(explicitTracked !== null && product.tracked !== explicitTracked){
+        errors.push({row: excelRow, message: `「${name}」已为${product.tracked ? '实物' : '服务'}项目，与当前行的库存管理设置冲突`})
+        continue
       }
       productId = product.id
       isService = !product.tracked
       if(kind === 'buy' && isService){
         errors.push({row: excelRow, message: `「${name}」是服务项目，无法登记进货入库`})
-        return
+        continue
       }
     }
 
     const party = get('party').slice(0, 60)
     const note = get('note').slice(0, 250)
-    const time = normalizeTime(get('time'), idx)
+    const parsedTime = normalizeTime(get('time'))
+    const explicitTime = parsedTime ? parsedTime.time : dt.time
+    const sortTime = parsedTime ? parsedTime.sortTime : dt.sortTime
     const entry: Entry = {
       id: uid(),
       kind,
       date,
-      time,
+      time: explicitTime ?? '',
       cat: catId,
       product: productId,
-      title: kind === 'expense' ? name.slice(0, 60) : '',
+      title: kind === 'expense' ? name : '',
       qty,
       price: priceCents,
       cost: kind === 'sale' && isService ? costCents : 0,
@@ -305,35 +428,70 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       party,
       note
     }
-    newEntries.push(entry)
+    parsedItems.push({entry, sortTime})
     preview.push({
       row: excelRow, kind, date, catName: resolvedCatName, name,
       qty, price: priceCents, fees: feesCents, party
     })
-  })
+  }
 
   if(errors.length){
     return {
       ok: false,
       errors,
       preview: preview.slice(0, 8),
-      stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: newEntries.length}
+      stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: parsedItems.length}
     }
   }
 
-  // Sort newly imported entries by date while keeping same-day buy before sale when importing batch history
-  const sortedNew = [...newEntries].sort((a, b) =>
-    a.date.localeCompare(b.date) || (Number(b.kind === 'buy') - Number(a.kind === 'buy'))
-  )
+  // Detect descending input (e.g. UI's .reverse() export) to restore chronological order accurately
+  let ascDate = 0, descDate = 0, ascTime = 0, descTime = 0
+  for(let i = 1; i < parsedItems.length; i++){
+    const prev = parsedItems[i - 1], cur = parsedItems[i]
+    const dCmp = prev.entry.date.localeCompare(cur.entry.date)
+    if(dCmp < 0) ascDate++
+    else if(dCmp > 0) descDate++
+    else if(prev.sortTime && cur.sortTime){
+      const tCmp = prev.sortTime.localeCompare(cur.sortTime)
+      if(tCmp < 0) ascTime++
+      else if(tCmp > 0) descTime++
+    }
+  }
+  const isDescending = descDate > ascDate || (descDate === 0 && ascDate === 0 && descTime > ascTime)
+
+  const byDate = new Map<string, ParsedItem[]>()
+  for(const item of parsedItems){
+    const list = byDate.get(item.entry.date)
+    if(list) list.push(item)
+    else byDate.set(item.entry.date, [item])
+  }
+  const sortedNew: Entry[] = []
+  for(const date of [...byDate.keys()].sort()){
+    const group = byDate.get(date)!
+    if(isDescending) group.reverse()
+    const timedIdx: number[] = []
+    const timed: ParsedItem[] = []
+    group.forEach((item, i) => {
+      if(item.sortTime !== null){ timedIdx.push(i); timed.push(item) }
+    })
+    timed.sort((a, b) => a.sortTime!.localeCompare(b.sortTime!))
+    timedIdx.forEach((slot, i) => { group[slot] = timed[i] })
+    let untimedIdx = 0
+    for(const item of group){
+      if(!item.entry.time) item.entry.time = fallbackTime(untimedIdx++)
+      sortedNew.push(item.entry)
+    }
+  }
+
   const merged: Book = {...base, entries: [...base.entries, ...sortedNew]}
   try{
-    calculate(merged)
+    calculate(merged, today)
   }catch(e){
     return {
       ok: false,
       errors: [{row: 0, message: '库存与成本试算未通过：' + failure(e) + '（提示：实物商品需先有「进货」行再登记「销售」行）'}],
       preview: preview.slice(0, 8),
-      stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: newEntries.length}
+      stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: parsedItems.length}
     }
   }
 
@@ -342,6 +500,6 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
     book: merged,
     errors: [],
     preview: preview.slice(0, 8),
-    stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: newEntries.length}
+    stats: {totalRows: dataRows.length, newCategories, newProducts, newEntries: parsedItems.length}
   }
 }

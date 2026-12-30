@@ -61,7 +61,7 @@ function validDay(day:string){
 }
 
 // 按业务日期重算。同日保持录入顺序，补录及改单也要检查后续的可售数量。
-export function calculate(book:Book):Ledger {
+export function calculate(book:Book, today=localDate()):Ledger {
   if(book?.version!==1 || !Array.isArray(book.products) || !Array.isArray(book.categories) || !Array.isArray(book.entries)) throw Error('不支持的账本格式')
   const cats=new Set<string>(), names=new Set<string>()
   for(const c of book.categories){
@@ -82,7 +82,6 @@ export function calculate(book:Book):Ledger {
   }
   let value=0, turnover=0
   const ids=new Set<string>()
-  const today=localDate()
   const rows:Row[] = [...book.entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{
     if(!checkId(e.id)||ids.has(e.id)||!validDay(e.date)||e.date>today||!/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)||![e.title,e.note,e.party,e.cat,e.product].every(checkText)) throw Error('单据编号、日期或内容无效')
     ids.add(e.id)
