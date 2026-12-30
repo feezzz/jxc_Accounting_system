@@ -92,7 +92,7 @@ async function writeBook(handle: FileHandleLike, book: Book): Promise<void> {
     await writable.write(JSON.stringify(book, null, 2))
     await writable.close()
   } catch (err) {
-    try { await writable.abort?.() } catch { /* ignore abort failure */ }
+    try { await writable.abort?.() } catch {}
     throw err
   }
 }
@@ -144,6 +144,24 @@ export function createFileSyncController({
     }
   }
 
+  async function persistHandle(account: Account, handle: FileHandleLike): Promise<boolean> {
+    try {
+      await store.set(account, handle)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function clearStoredHandle(account: Account): Promise<boolean> {
+    try {
+      await store.del(account)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async function queryWritePermission(handle: FileHandleLike): Promise<PermissionStateLike> {
     if (typeof handle.queryPermission !== 'function') return 'granted'
     try {
@@ -188,11 +206,7 @@ export function createFileSyncController({
 
     const epoch = bumpEpoch(account)
     sessionHandles.set(account, handle)
-    try {
-      await store.set(account, handle)
-    } catch {
-      // Keep in-session handle when IndexedDB is unavailable (e.g. file:// origin)
-    }
+    await persistHandle(account, handle)
 
     return enqueueWrite(account, async () => {
       if (getEpoch(account) !== epoch) {
@@ -267,11 +281,7 @@ export function createFileSyncController({
   async function unbind(account: Account): Promise<SyncState> {
     bumpEpoch(account)
     sessionHandles.delete(account)
-    try {
-      await store.del(account)
-    } catch {
-      // Ignore IndexedDB errors on unbind
-    }
+    await clearStoredHandle(account)
     return setState(account, { status: 'unbound' })
   }
 
@@ -311,7 +321,7 @@ function createIndexedDbStore(): HandleStore {
       const finish = (value: T | F) => {
         if (settled) return
         settled = true
-        try { db.close() } catch { /* ignore */ }
+        try { db.close() } catch {}
         resolve(value)
       }
       try {

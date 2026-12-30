@@ -32,7 +32,6 @@ function makeEntry(id, kind, product, cat, qty, price, extra = {}){
 test('盘盈 (+delta) 保持移动加权平均成本、更新库存数量、不影响利润并标记 [盘点盘盈]', () => {
   const today = '2026-03-20'
   const book = fixture()
-  // 2 台 @ 6000 + 2 台 @ 6400 => 4 台，总值 24800 元，均价 6200 元 (620000 分)
   book.entries = [
     makeEntry('b1', 'buy', 'p1', 'phone', 2, 600000, {date: '2026-03-01', time: '09:00'}),
     makeEntry('b2', 'buy', 'p1', 'phone', 2, 640000, {date: '2026-03-05', time: '11:00'})
@@ -42,7 +41,6 @@ test('盘盈 (+delta) 保持移动加权平均成本、更新库存数量、不�
 
   const res = buildStockAdjustment(book, 'p1', 6, '2026-03-10', '仓库复核多出2台', '18:00', today)
 
-  // 不可变性与 version=1、summary 6 键保持不变
   assert.equal(book.entries.length, origEntryCount)
   assert.equal(res.book.version, 1)
   assert.equal(res.delta, 2)
@@ -64,7 +62,6 @@ test('盘盈 (+delta) 保持移动加权平均成本、更新库存数量、不�
   assert.deepEqual(Object.keys(sum).sort(), ['buys', 'costs', 'count', 'fees', 'profit', 'sales'])
   assert.equal(sum.profit, beforeProfit)
 
-  // 留空备注使用默认 [盘点盘盈] 说明
   const defaultNoteRes = buildStockAdjustment(res.book, 'p1', 7, '2026-03-11', '   ', '18:30', today)
   assert.equal(defaultNoteRes.entry.note, '[盘点盘盈] 实盘校准入库')
 })
@@ -72,7 +69,6 @@ test('盘盈 (+delta) 保持移动加权平均成本、更新库存数量、不�
 test('零库存盘盈时依次回退至最近进价 lastBuy 或参考售价 item.price', () => {
   const today = '2026-03-20'
   const book = fixture()
-  // p1 有进货并已售空（lastBuy = 580000）；p2 从未进货（fallback 到 item.price = 249900）
   book.entries = [
     makeEntry('b1', 'buy', 'p1', 'phone', 1, 580000, {date: '2026-03-01'}),
     makeEntry('s1', 'sale', 'p1', 'phone', 1, 799900, {date: '2026-03-02'})
@@ -96,14 +92,13 @@ test('零库存盘盈时依次回退至最近进价 lastBuy 或参考售价 item
 test('盘亏 (-delta) 按移动加权平均核销成本计入利润扣减、保持剩余均价并保留最近售价', () => {
   const today = '2026-03-20'
   const book = fixture()
-  // 2 台 @ 6000 + 3 台 @ 6500 => 5 台，总值 31500 元，均价 6300 元 (630000 分)
   book.entries = [
     makeEntry('b1', 'buy', 'p1', 'phone', 2, 600000, {date: '2026-03-01'}),
     makeEntry('b2', 'buy', 'p1', 'phone', 3, 650000, {date: '2026-03-03'}),
-    makeEntry('s1', 'sale', 'p1', 'phone', 1, 820000, {date: '2026-03-05'}) // 剩 4 台 @ 630000，lastPrice = 820000
+    makeEntry('s1', 'sale', 'p1', 'phone', 1, 820000, {date: '2026-03-05'})
   ]
   const beforeLedger = calculate(book, today)
-  const beforeProfit = summary(beforeLedger.rows).profit // 820000 - 630000 = 190000
+  const beforeProfit = summary(beforeLedger.rows).profit
 
   const res = buildStockAdjustment(book, 'p1', 2, '2026-03-10', '展示机摔损2台', '15:00', today)
   assert.equal(res.delta, -2)
@@ -128,7 +123,6 @@ test('盘亏 (-delta) 按移动加权平均核销成本计入利润扣减、保�
 test('全额核销 (actualQty = 0) 清零库存数量与库存总值且零尾差残留', () => {
   const today = '2026-03-20'
   const book = fixture()
-  // 2 瓶 @ 100 分 + 1 瓶 @ 101 分 => 3 瓶总值 301 分（不能整除 3，用于校验尾差）
   book.entries = [
     makeEntry('b1', 'buy', 'p2', 'wine', 2, 100, {date: '2026-03-01'}),
     makeEntry('b2', 'buy', 'p2', 'wine', 1, 101, {date: '2026-03-02'})
@@ -155,13 +149,11 @@ test('回溯日期盘亏若会导致后续销售出现负库存则精准拒绝�
     makeEntry('s1', 'sale', 'p1', 'phone', 4, 800000, {date: '2026-03-10'})
   ]
 
-  // 3月5日账面5台，若盘点为2台（损耗3台），则3月10日销售4台时仅剩2台 -> 必须拦截
   assert.throws(
     () => buildStockAdjustment(book, 'p1', 2, '2026-03-05', '回溯损耗过多', '10:00', today),
     /仅有 2台 可售/
   )
 
-  // 3月5日盘点为4台（损耗1台），3月10日销售4台后剩余0台 -> 合法通过
   const okRes = buildStockAdjustment(book, 'p1', 4, '2026-03-05', '回溯损耗1台', '10:00', today)
   assert.equal(okRes.delta, -1)
   assert.equal(okRes.profitImpact, -600000)

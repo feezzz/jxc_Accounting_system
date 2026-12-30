@@ -378,7 +378,6 @@ test('formatRowsCsv(feesOnly=true) 导出的费用支出表（正序与倒序）
       ]
     )
 
-    // 二次导出再导入不重复追加来源后缀
     const secondCsv = formatRowsCsv(imported.book, reLedger.rows, true)
     const secondImport = parseCsvImport(secondCsv, emptyBook(), 'replace', today)
     assert.equal(secondImport.ok, true, JSON.stringify(secondImport.errors))
@@ -387,7 +386,6 @@ test('formatRowsCsv(feesOnly=true) 导出的费用支出表（正序与倒序）
     assert.equal(summary(secondLedger.rows).fees, expectedTotalFees)
   }
 
-  // 项目名已包含来源标签时不重复拼接
   const alreadyTaggedCsv = [
     '单据编号,日期,时间,来源,分类,项目或型号,费用金额,往来方,备注',
     'XS261202-000001,2026-12-02,14:30,销售额外开支,手机,iPhone 16 Pro（销售额外开支）,50,张先生,顺丰'

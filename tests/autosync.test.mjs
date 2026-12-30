@@ -139,7 +139,6 @@ test('绑定本地文件立即写入有效 JSON 并持久化句柄；取消文�
   assert.deepEqual(written, book)
   assert.doesNotThrow(() => calculate(written, '2026-12-29'))
 
-  // 演示账本与我的账本句柄完全隔离
   assert.deepEqual(await ctrl.init('demo'), {status: 'unbound'})
 })
 
@@ -155,7 +154,6 @@ test('已授权时静默自动同步写入最新账本；权限为 prompt 时切
     pickSaveFile: async () => fake.handle
   })
 
-  // 模拟重启恢复已授权句柄
   assert.deepEqual(await ctrl.init('mine'), {
     status: 'ready',
     fileName: 'shop-backup.json',
@@ -175,7 +173,6 @@ test('已授权时静默自动同步写入最新账本；权限为 prompt 时切
   })
   assert.deepEqual(JSON.parse(fake.content), bookV1)
 
-  // 模拟浏览器重启后权限回落为 prompt
   fake.setPermission('prompt')
   const second = await ctrl.sync('mine', emptyBook(), false)
   assert.deepEqual(second, {
@@ -183,7 +180,6 @@ test('已授权时静默自动同步写入最新账本；权限为 prompt 时切
     synced: false
   })
   assert.equal(fake.requestCalls, 0)
-  // 原文件内容保持未被覆盖
   assert.deepEqual(JSON.parse(fake.content), bookV1)
 })
 
@@ -246,7 +242,6 @@ test('写入失败时返回 error 状态而不抛异常，并中止脏写入流'
     synced: false
   })
   assert.equal(fake.abortedCount, 1)
-  // 原先成功写入的完整备份未被破坏
   assert.deepEqual(JSON.parse(fake.content), bookBefore)
 })
 
@@ -271,7 +266,6 @@ test('解除绑定清除句柄并回到 unbound；IndexedDB 被禁时仍支持�
   })
   assert.equal(fake.closedCount, 1)
 
-  // 模拟 file:// 或隐私模式下 IndexedDB 全部抛错
   const brokenStore = {
     async get(){ throw new Error('SecurityError: IDB blocked') },
     async set(){ throw new Error('SecurityError: IDB blocked') },

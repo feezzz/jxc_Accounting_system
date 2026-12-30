@@ -47,7 +47,6 @@ function makeEntry(id, kind, product, cat, qty, price, extra = {}){
 test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确移动加权成本，并拦截同品累计超卖及非法组合单号', () => {
   const base = fixture()
   base.entries = [
-    // p1 分批入库：2 台 @ 100 分 + 1 台 @ 101 分 = 3 台总值 301 分（检验尾差不残留）
     makeEntry('b1', 'buy', 'p1', 'phone', 2, 100, {date: '2026-03-01'}),
     makeEntry('b2', 'buy', 'p1', 'phone', 1, 101, {date: '2026-03-02'}),
     makeEntry('b3', 'buy', 'p2', 'other', 4, 100000, {date: '2026-03-02'})
@@ -59,10 +58,8 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
     unit: '次', tracked: false, warning: 0, price: 5000
   }
   const batchEntries = [
-    // 同一商品 p1 分两行卖完（1 + 2 = 3），不同单价，费用仅记首行
     makeEntry('s1', 'sale', 'p1', 'phone', 1, 200, {batchId, fees: 15, party: '张先生', note: '合单测试'}),
     makeEntry('s2', 'sale', 'p1', 'phone', 2, 180, {batchId, party: '张先生', note: '合单测试'}),
-    // 跨品 AirPods Pro + 新增服务
     makeEntry('s3', 'sale', 'p2', 'other', 2, 150000, {batchId, party: '张先生', note: '合单测试'}),
     makeEntry('s4', 'sale', 'svc2', 'invoice', 1, 5000, {batchId, cost: 1000, party: '张先生', note: '合单测试'})
   ]
@@ -71,7 +68,6 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
   const origProdCount = base.products.length
   const next = appendBatchEntries(base, batchEntries, [newService])
 
-  // 不可变性 & version=1 保持不变
   assert.equal(base.entries.length, origEntryCount)
   assert.equal(base.products.length, origProdCount)
   assert.equal(next.version, 1)
@@ -79,7 +75,6 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
   const ledger = calculate(next, '2026-03-31')
   const byId = new Map(ledger.rows.map(r => [r.id, r]))
 
-  // p1 分拆销售移动加权平均：首行 1 台成本 100 分，次行 2 台带走全部剩余 201 分
   assert.equal(byId.get('s1').cogs, 100)
   assert.equal(byId.get('s2').cogs, 201)
   assert.equal(ledger.byId.get('p1').qty, 0)
@@ -90,10 +85,6 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
   const group = batchRows(ledger.rows, byId.get('s2'))
   assert.equal(group.length, 4)
   const bSum = batchSummary(group)
-  // total = 200 + 360 + 300000 + 5000 = 305560
-  // cogs  = 100 + 201 + 200000 + 1000 = 201301
-  // fees  = 15
-  // profit = 305560 - 201301 - 15 = 104244
   assert.deepEqual(bSum, {
     total: 305560,
     cogs: 201301,
@@ -105,7 +96,6 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
     count: 4
   })
 
-  // summary(rows) 保持既有 6 键返回结构不变
   const s = summary(ledger.rows)
   assert.deepEqual(Object.keys(s).sort(), ['buys', 'costs', 'count', 'fees', 'profit', 'sales'])
   assert.equal(s.sales, 305560)
@@ -113,14 +103,12 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
   assert.equal(s.fees, 15)
   assert.equal(s.profit, 104244)
 
-  // 同品跨行累计超卖必须被拦截（现存 3 台，两行分别卖 2 + 2 = 4）
   const oversoldBook = appendBatchEntries(base, [
     makeEntry('o1', 'sale', 'p1', 'phone', 2, 200, {batchId: 'over-001'}),
     makeEntry('o2', 'sale', 'p1', 'phone', 2, 200, {batchId: 'over-001'})
   ])
   assert.throws(() => calculate(oversoldBook, '2026-03-31'), /仅有 1台/)
 
-  // 非法 batchId 必须被 calculate 拦截
   for(const badId of ['', 'bad/id', 'has space', 'x'.repeat(81)]){
     const badBook = appendBatchEntries(base, [
       makeEntry('bad', 'sale', 'p1', 'phone', 1, 200, {batchId: badId})
@@ -130,14 +118,11 @@ test('appendBatchEntries + calculate 支持跨品与同品分拆合单、精确�
 })
 
 test('allocateBatchPaid 全额、部分瀑布分摊、零付款及非法入参校验均精确无尾差', () => {
-  // 全额结清 -> 全 undefined
   assert.deepEqual(allocateBatchPaid([1000, 2000, 500], 3500), [undefined, undefined, undefined])
 
-  // 零付款 -> 正金额行全 0；0 元行视为已覆盖(undefined)
   assert.deepEqual(allocateBatchPaid([1000, 2000], 0), [0, 0])
   assert.deepEqual(allocateBatchPaid([0, 1000], 0), [undefined, 0])
 
-  // 部分付款瀑布分摊 & 不变量 sum(unpaid) === sum(totals) - paidCents
   const totals = [1000, 2000, 500]
   const cases = [1, 999, 1000, 1500, 2999, 3000, 3499]
   for(const paid of cases){
@@ -154,7 +139,6 @@ test('allocateBatchPaid 全额、部分瀑布分摊、零付款及非法入参�
   assert.deepEqual(allocateBatchPaid([1000, 2000, 500], 1500), [undefined, 500, 0])
   assert.deepEqual(allocateBatchPaid([1000, 2000, 500], 1000), [undefined, 0, 0])
 
-  // 非法/超额已结金额必须抛错
   assert.throws(() => allocateBatchPaid([1000, 2000], -1), /非负整数/)
   assert.throws(() => allocateBatchPaid([1000, 2000], 100.5), /非负整数/)
   assert.throws(() => allocateBatchPaid([1000, 2000], Number.NaN), /非负整数/)
@@ -165,7 +149,7 @@ test('allocateBatchPaid 全额、部分瀑布分摊、零付款及非法入参�
 test('batchRows、batchSummary、batchDocNo 与 formatReceiptText 覆盖单品、合单赊账与支出凭单', () => {
   const book = fixture()
   const batchId = 'a1b2c3d4-0000-0000-0000-000000000001'
-  const paidAlloc = allocateBatchPaid([800000, 300000], 500000) // [500000, 0]
+  const paidAlloc = allocateBatchPaid([800000, 300000], 500000)
   book.entries = [
     makeEntry('b1', 'buy', 'p1', 'phone', 2, 600000, {date: '2026-03-01', time: '09:00', party: '明远数码'}),
     makeEntry('b2', 'buy', 'p2', 'other', 5, 100000, {date: '2026-03-01', time: '09:05', party: '明远数码'}),
@@ -183,7 +167,6 @@ test('batchRows、batchSummary、batchDocNo 与 formatReceiptText 覆盖单品�
   const {rows} = calculate(book, '2026-03-31')
   const byId = new Map(rows.map(r => [r.id, r]))
 
-  // 1. 单品进货单
   const buyRow = byId.get('b1')
   assert.deepEqual(batchRows(rows, buyRow).map(r => r.id), ['b1'])
   assert.equal(batchDocNo([buyRow]), docNo(buyRow))
@@ -198,14 +181,11 @@ test('batchRows、batchSummary、batchDocNo 与 formatReceiptText 覆盖单品�
   assert.ok(!buyReceipt.includes('额外开支：'))
   assert.ok(!buyReceipt.includes('备注：'))
 
-  // 2. 合单赊账销售（带费用、客户、备注）
   const saleGroup = batchRows(rows, byId.get('s1'))
   assert.deepEqual(saleGroup.map(r => r.id), ['s1', 's2'])
   assert.equal(batchDocNo(saleGroup), 'ZH-A1B2C3')
-  // 当 rows 中缺少其他兄弟行时优雅降级为单行且使用单行编号
   assert.deepEqual(batchRows([], byId.get('s1')).map(r => r.id), ['s1'])
   assert.equal(batchDocNo([byId.get('s1')]), docNo(byId.get('s1')))
-  // searchKey 支持通过合单号检索
   assert.ok(searchKey(byId.get('s1')).includes('zh-a1b2c3'))
 
   const sum = batchSummary(saleGroup)
@@ -232,7 +212,6 @@ test('batchRows、batchSummary、batchDocNo 与 formatReceiptText 覆盖单品�
   assert.ok(saleReceipt.includes('结算状态：已结 ¥5,000.00 / 待收 ¥6,000.00'))
   assert.ok(saleReceipt.includes('备注：顺丰包邮'))
 
-  // 3. 支出凭单
   const expRow = byId.get('e1')
   const expReceipt = formatReceiptText(book, [expRow])
   assert.match(expReceipt, /【盈记进销存 · 支出凭单】/)
@@ -247,7 +226,7 @@ test('formatRowsCsv -> parseCsvImport 无损回环保留 batchId、paid、summar
   const today = '2026-03-31'
   const book = fixture()
   const batchId = 'f0e1d2c3-4444-5555-6666-777788889999'
-  const alloc = allocateBatchPaid([800000, 300000], 950000) // [undefined, 150000]
+  const alloc = allocateBatchPaid([800000, 300000], 950000)
   book.entries = [
     makeEntry('b1', 'buy', 'p1', 'phone', 3, 600000, {date: '2026-03-01', time: '09:00', party: '明远数码'}),
     makeEntry('b2', 'buy', 'p2', 'other', 5, 100000, {date: '2026-03-01', time: '09:10', party: '明远数码'}),
@@ -285,7 +264,6 @@ test('formatRowsCsv -> parseCsvImport 无损回环保留 batchId、paid、summar
     assert.equal(solo.batchId, undefined)
   }
 
-  // 测试表头别名「合单号」与前导公式转义撇号还原
   const aliasCsv = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价,合单号',
     "进货,2026-03-01,手机,测试机,2,1000,'-BATCH_01",
@@ -295,7 +273,6 @@ test('formatRowsCsv -> parseCsvImport 无损回环保留 batchId、paid、summar
   assert.equal(aliasRes.ok, true, JSON.stringify(aliasRes.errors))
   assert.deepEqual(aliasRes.book.entries.map(e => e.batchId), ['-BATCH_01', '-BATCH_01'])
 
-  // 非法组合单号字符返回精准行号错误
   const invalidBatchCsv = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价,组合单号',
     '进货,2026-03-01,手机,测试机,1,1000,bad/batch'
