@@ -1,14 +1,14 @@
 import {createRoot} from 'react-dom/client'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {LayoutDashboard, PackagePlus, ShoppingCart, Boxes,Wallet,ScrollText,Plus,Database, CircleHelp, Layers3, Search, Bell, ChevronDown, Eye, EyeOff, Check, SquarePen, CircleAlert,Menu,BookOpen,Sparkles,FileSpreadsheet,RotateCcw} from 'lucide-react'
-import {type Book,type Kind,type Row,type Stock,type Period,type Category,calculate,inside,low,itemLabel,money,summary} from './ledger'
+import {LayoutDashboard, PackagePlus, ShoppingCart, Boxes,Wallet,ScrollText,Users,Plus,Database, CircleHelp, Layers3, Search, Bell, ChevronDown, Eye, EyeOff, Check, SquarePen, CircleAlert,Menu,BookOpen,Sparkles,FileSpreadsheet,RotateCcw} from 'lucide-react'
+import {type Book,type Kind,type Row,type Stock,type Period,type Category,calculate,inside,low,itemLabel,money,summary,unpaidSummary} from './ledger'
 import {load,persist,type Account,type BackupMeta,accountNames,loadBackupMeta,saveBackupMeta,recordBackupChange,markBackedUp,backupReminder} from './storage'
 import {type SyncState,isFileSyncSupported,initFileSync,bindBackupFile,syncBackupFile,unbindBackupFile} from './autosync'
 import {Brand,Avatar,CatIcon,accent,Modal,AnimatedPop,Segmented} from './ui'
 import {Metrics,Trend,Breakdown,Profit} from './charts'
 import {HeroCompanion,CelebrationFX,loadTheme,saveTheme,themeOptions,ThemeIcon,type Theme,type BurstEvent} from './themes'
 import {EntryForm,CategoryForm,ProductForm,Detail,actions,type CommitOptions} from './forms'
-import {Transactions,Inventory,SearchDialog,ProfitDialog,type QuickCommand} from './tables'
+import {Transactions,Inventory,Parties,SearchDialog,ProfitDialog,type QuickCommand} from './tables'
 import {Dates,DataDialog,ImportDialog,Books,Alerts,Help,range} from './controls'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/sora'
@@ -16,7 +16,7 @@ import './style.css'
 import './themes.css'
 import './responsive.css'
 
-type Page='home'|Kind|'stock'|'all'|'category'
+type Page='home'|Kind|'stock'|'parties'|'all'|'category'
 type Dialog={type:'entry',kind:Kind,existing?:Row,prefill?:Row,cat?:string,product?:string}|
   {type:'item',stock?:Stock}|{type:'detail',row:Row}|{type:'cat',category?:Category}|
   {type:'search'|'money'|'data'|'import'|'help'}
@@ -28,6 +28,7 @@ const nav=[
   {key:'sale',name:'销售管理',Icon:ShoppingCart},
   {key:'stock',name:'库存管理',Icon:Boxes},
   {key:'expense',name:'费用支出',Icon:Wallet},
+  {key:'parties',name:'往来对账',Icon:Users},
   {key:'all',name:'交易流水',Icon:ScrollText},
 ] as const
 
@@ -39,6 +40,7 @@ function App(){
   const [page,setPage]=useState<Page>('home')
   const [filter,setFilter]=useState('')
   const [focus,setFocus]=useState('')
+  const [focusParty,setFocusParty]=useState('')
   const [alertOnly,setAlertOnly]=useState(false)
   const [cat,setCat]=useState('')
   const [tab,setTab]=useState<'all'|'stock'>('all')
@@ -116,6 +118,7 @@ function App(){
   const rows=ledger.rows.filter(r=>inside(r.date,period))
   const stocks=ledger.stocks
   const warnings=stocks.filter(low).length
+  const unpaid=useMemo(()=>unpaidSummary(ledger.rows),[ledger.rows])
   const quantity=stocks.reduce((n,s)=>n+s.qty,0)
   const periodTotals=summary(rows)
   const marginText=periodTotals.sales?(periodTotals.profit/periodTotals.sales*100).toFixed(2)+'%':'—'
@@ -151,10 +154,11 @@ function App(){
   function entry(k:Kind,s?:Stock){dialog({type:'entry',kind:k,product:s?.item.id,cat:s?.item.cat||cat||filter||undefined})}
   function open(row:Row){dialog({type:'detail',row})}
   function go(next:Page,category='',alerts=false){
-    setPage(next);setFilter('');setFocus('');setAlertOnly(alerts);setCat(category);setTab('all')
+    setPage(next);setFilter('');setFocus('');setFocusParty('');setAlertOnly(alerts);setCat(category);setTab('all')
     setPop(null);setMobile(false);setMobileClosing(false);close();window.scrollTo({top:0})
   }
   function history(s:Stock){go('all');setFocus(s.item.id);setTime('all')}
+  function openParty(party:string){go('all');setFocusParty(party)}
   function activate(a:Account){
     if(a===account){setPop(null);return}
     setState(load(a));setBackupMeta(loadBackupMeta(a));setSyncState(isFileSyncSupported()?{status:'unbound'}:{status:'unsupported'});setStale(false);setTime('30');setShow(true);go('home');notify('已切换到'+accountNames[a],'info')
@@ -253,6 +257,7 @@ function App(){
   }
   function runCommand(cmd:QuickCommand){
     if(cmd==='sale'||cmd==='buy'||cmd==='expense')entry(cmd)
+    else if(cmd==='parties')go('parties')
     else if(cmd==='import')dialog({type:'import'})
     else if(cmd==='switch')activate(account==='demo'?'mine':'demo')
     else if(cmd==='motion'){close();toggleMotion()}
@@ -276,7 +281,7 @@ function App(){
     window.addEventListener('resize',measure)
     document.fonts?.ready.then(measure)
     return ()=>{ro.disconnect();window.removeEventListener('resize',measure)}
-  },[page,cat,warnings,theme])
+  },[page,cat,warnings,unpaid.count,theme])
 
   const shared={book,close,commit}
   const popup=(key:Pop)=>()=>setPop(pop===key?null:key)
@@ -312,7 +317,7 @@ function App(){
   const dates=<Dates value={time} change={setTime} open={pop==='dates'} close={()=>setPop(null)} toggle={popup('dates')}/>
   const eye=<button className="icon-btn" title={show?'隐藏金额':'显示金额'} onClick={()=>setShow(!show)}>{show?<Eye size={17}/>:<EyeOff size={17}/>}</button>
   const navItem=({key,name,Icon}:typeof nav[number])=><button key={key} className={'nav-item '+(page===key?'active':'')} aria-current={page===key?'page':undefined} title={name} onClick={()=>go(key)}>
-    <Icon size={16}/><span>{name}</span>{key==='stock'&&warnings>0&&<b className="nav-count">{warnings}</b>}</button>
+    <Icon size={16}/><span>{name}</span>{key==='stock'&&warnings>0&&<b className="nav-count">{warnings}</b>}{key==='parties'&&unpaid.count>0&&<b className="nav-count">{unpaid.count}</b>}</button>
   const primaryAction=(k:Kind)=><button className="btn primary" onClick={()=>entry(k)}><Plus size={17}/>{actions[k]}</button>
   const inventory=<Inventory book={book} stocks={stocks} cat={cat||filter} initial={alertOnly?'low':''} key={'inventory'+String(alertOnly)+cat}
     changeCat={cat?undefined:setFilter} history={history} edit={stock=>dialog({type:'item',stock})}
@@ -376,7 +381,7 @@ function App(){
           </AnimatedPop>
         </div>
       </div></header>
-      <main key={page+cat+focus+account}>
+      <main key={page+cat+focus+focusParty+account}>
         {stale&&<div className="error-text"><CircleAlert size={16}/>其他窗口已更新账本 <button className="link" onClick={()=>location.reload()}>刷新页面</button></div>}
         {backupHint&&home&&<div className="backup-banner">
           <span><CircleAlert size={15}/>本地备份提醒：{backupHint}（数据保存在当前浏览器，建议定期导出备份）</span>
@@ -421,14 +426,15 @@ function App(){
           <div className="card summary-bar">库存总值 <b>{show?money(ledger.rows.at(-1)?.value||0,true):'••••'}</b><span/>在库数量 <b>{quantity} 件</b><span/>
             <button className="link warn" onClick={()=>go('stock','',!alertOnly)}>库存预警 {warnings} 项</button></div>
           {inventory}
-        </>:<>
+        </>:page==='parties'?<Parties rows={rows} show={show} onSelectParty={openParty} allUnpaidCount={unpaid.count} onShowAll={()=>setTime('all')}/>:<>
           {category&&<div className="tabs">
             <Segmented size="md" value={tab} onChange={setTab} label="项目视图" options={[{id:'all',name:'项目流水'},{id:'stock',name:'商品与库存'}]}/>
             <div className="spacer"/><button className="link" onClick={()=>entry('expense')}><Plus size={15}/>记支出</button>
           </div>}
           {selected&&<button className="link focus-clear" onClick={()=>setFocus('')}><BookOpen size={16}/>{itemLabel(selected)}　× 清除筛选</button>}
+          {focusParty&&<button className="link focus-clear" onClick={()=>setFocusParty('')}><Users size={16}/>往来方：{focusParty}　× 清除筛选</button>}
           {tab==='stock'?inventory:<>
-            <Transactions key={alertOnly+':'+focus} book={book} rows={rows} open={open} show={show} cat={cat||filter} focusItem={focus} changeCat={cat||focus?undefined:setFilter} kind={kind} onImport={()=>dialog({type:'import'})}/>
+            <Transactions key={alertOnly+':'+focus+':'+focusParty} book={book} rows={rows} open={open} show={show} cat={cat||filter} focusItem={focus} focusParty={focusParty} changeCat={cat||focus?undefined:setFilter} kind={kind} onImport={()=>dialog({type:'import'})}/>
           </>}
         </>}
       </main>

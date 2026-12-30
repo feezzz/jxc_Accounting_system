@@ -97,6 +97,7 @@ const headerAliases: Record<string, string[]> = {
   cost: ['单位成本','服务成本'],
   cogs: ['已售成本'],
   fees: ['额外开支','随单费用','额外费用'],
+  paid: ['已结金额','已收金额','已付金额'],
   party: ['往来方','客户/供应商','客户','供应商','收款方'],
   note: ['备注','说明']
 }
@@ -354,6 +355,16 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
         continue
       }
     }
+    let paidCents: number | undefined
+    const rawPaid = get('paid')
+    if(rawPaid){
+      try{ paidCents = cents(cleanMoney(rawPaid)) }
+      catch(e){ errors.push({row: excelRow, message: `已结金额「${rawPaid}」无效：${failure(e)}`}); continue }
+      if(paidCents > priceCents * qty){
+        errors.push({row: excelRow, message: `已结金额「${rawPaid}」不能大于单据金额`})
+        continue
+      }
+    }
     let costCents = 0
     let hasPositiveCost = false
     if(kind === 'sale'){
@@ -472,7 +483,8 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       cost: kind === 'sale' && isService ? costCents : 0,
       fees: kind === 'expense' ? 0 : feesCents,
       party,
-      note
+      note,
+      ...(paidCents !== undefined ? {paid: paidCents} : {})
     }
     parsedItems.push({entry, sortTime})
     preview.push({

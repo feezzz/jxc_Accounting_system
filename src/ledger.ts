@@ -6,13 +6,20 @@ export type Product = {
 }
 export type Entry = {
   id:string, kind:Kind, date:string, time:string, product:string, cat:string,
-  title:string, qty:number, price:number, cost:number, fees:number, party:string, note:string
+  title:string, qty:number, price:number, cost:number, fees:number, party:string, note:string,
+  paid?:number
 }
 export type Book = {version:1, categories:Category[], products:Product[], entries:Entry[]}
-export type Row = Entry & {item?:Product, total:number, cogs:number, profit:number, balance:number, value:number}
+export type Row = Entry & {item?:Product, total:number, cogs:number, profit:number, balance:number, value:number, unpaid:number}
 export type Stock = {item:Product, qty:number, value:number, lastPrice:number, lastBuy:number}
 export type Ledger = {rows:Row[], stocks:Stock[], byId:Map<string,Stock>}
 export type Period = {from:string,to:string}
+export type PartyRole = 'customer' | 'supplier' | 'mixed'
+export type PartyStatement = {
+  party:string, role:PartyRole, orderCount:number,
+  sales:number, buys:number, expenses:number, profit:number,
+  receivable:number, payable:number, lastDate:string
+}
 export const kinds = {sale:'销售', buy:'进货', expense:'支出'}
 export const colors = ['#3867f7','#11bda8','#ffab45','#8d78f6','#ed7196','#22a6ef','#a2c044','#ed7846']
 export const emptyBook = ():Book => ({
@@ -28,6 +35,23 @@ export function shift(day:string, delta:number){
   const d = new Date(day+'T12:00:00')
   d.setDate(d.getDate()+delta)
   return localDate(d)
+}
+export function monthEnd(ym:string):string{
+  const [y,m]=ym.split('-').map(Number)
+  const last=new Date(Date.UTC(y,m,0)).getUTCDate()
+  return `${y}-${two(m)}-${two(last)}`
+}
+export function monthRange(from:string,to:string):string[]{
+  if(from>to)return []
+  let [y,m]=from.slice(0,7).split('-').map(Number)
+  const [ey,em]=to.slice(0,7).split('-').map(Number)
+  const out:string[]=[]
+  while(y<ey||(y===ey&&m<=em)){
+    out.push(`${y}-${two(m)}`)
+    m++
+    if(m>12){m=1;y++}
+  }
+  return out
 }
 export const dayCount = (p:Period) => Math.round((Date.parse(p.to)-Date.parse(p.from))/86400000)+1
 export const inside = (date:string,p:Period) => date>=p.from && date<=p.to
@@ -88,6 +112,7 @@ export function calculate(book:Book, today=localDate()):Ledger {
     if(!validQty(e.qty)||![e.price,e.fees,e.cost].every(validAmount)) throw Error('数量必须为正整数，请检查价格和费用')
     const s=byId.get(e.product)
     const total=e.qty*e.price
+    if(e.paid!==undefined&&(!validAmount(e.paid)||e.paid>total)) throw Error('已结金额不能大于单据金额')
     let cogs=0
     if(e.kind==='expense'){
       if(e.product||!e.title.trim()||e.qty!==1||!total||e.fees||e.cost||(e.cat&&!cats.has(e.cat))) throw Error('请填写支出项目和大于零的金额')
@@ -113,7 +138,8 @@ export function calculate(book:Book, today=localDate()):Ledger {
     turnover+=total+e.fees+cogs
     if(!Number.isSafeInteger(turnover)) throw Error('账本金额超出精确计算范围')
     const profit=e.kind==='sale'?total-cogs-e.fees:e.kind==='expense'?-total:-e.fees
-    return {...e,item:s?.item,total,cogs,profit,balance:s?.qty??0,value}
+    const unpaid=e.paid===undefined?0:Math.max(0,total-e.paid)
+    return {...e,item:s?.item,total,cogs,profit,balance:s?.qty??0,value,unpaid}
   })
   return {rows,stocks:[...byId.values()],byId}
 }
@@ -128,6 +154,55 @@ export function summary(rows:Row[]){
     profit+=r.profit
   }
   return {sales,costs,fees,buys,count,profit}
+}
+
+export function unpaidSummary(rows:Row[]){
+  let receivable=0, payable=0, count=0
+  for(const r of rows){
+    if(r.unpaid<=0)continue
+    count++
+    if(r.kind==='sale') receivable+=r.unpaid
+    else payable+=r.unpaid
+  }
+  return {receivable,payable,count}
+}
+
+export function partyStatements(rows:Row[]):PartyStatement[]{
+  const map=new Map<string,PartyStatement>()
+  for(const r of rows){
+    const party=r.party.trim()
+    if(!party)continue
+    let cur=map.get(party)
+    if(!cur){
+      cur={party,role:'supplier',orderCount:0,sales:0,buys:0,expenses:0,profit:0,receivable:0,payable:0,lastDate:r.date}
+      map.set(party,cur)
+    }
+    cur.orderCount++
+    if(r.kind==='sale'){
+      cur.sales+=r.total
+      cur.receivable+=r.unpaid
+    }else if(r.kind==='buy'){
+      cur.buys+=r.total
+      cur.payable+=r.unpaid
+    }else{
+      cur.expenses+=r.total
+      cur.payable+=r.unpaid
+    }
+    cur.profit+=r.profit
+    if(r.date>cur.lastDate) cur.lastDate=r.date
+  }
+  const list=[...map.values()]
+  for(const s of list){
+    const outflow=s.buys+s.expenses
+    s.role=s.sales>0&&outflow>0?'mixed':s.sales>0?'customer':'supplier'
+  }
+  return list.sort((a,b)=>{
+    const unpaidDiff=(b.receivable+b.payable)-(a.receivable+a.payable)
+    if(unpaidDiff!==0)return unpaidDiff
+    const turnDiff=(b.sales+b.buys+b.expenses)-(a.sales+a.buys+a.expenses)
+    if(turnDiff!==0)return turnDiff
+    return a.party.localeCompare(b.party)
+  })
 }
 
 export function replaceEntry(book:Book,entry:Entry,item?:Product):Book{

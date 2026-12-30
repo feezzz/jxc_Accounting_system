@@ -1,6 +1,6 @@
 import {useId, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode} from 'react'
 import {Wallet,Package,ArrowUpRight,ArrowDownRight, ReceiptText, Coins,ChartSpline,ChartColumn, ChartPie, Plus, Activity, ChevronRight, Pin} from 'lucide-react'
-import {dayCount, shift, inside, money, fmt, summary, type Row, type Period, type Category, type Stock} from './ledger'
+import {dayCount, shift, monthEnd, monthRange, inside, money, fmt, summary, type Row, type Period, type Category, type Stock} from './ledger'
 import {accent, Dot, Empty, Segmented} from './ui'
 import type {Theme} from './themes'
 
@@ -156,16 +156,41 @@ function stepSize(range:number){
   const pow=10**Math.floor(Math.log10(single))
   return Math.max(1,Math.ceil(([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*pow>=single)??10)*pow))
 }
+function monthPoints(rows:Row[],period:Period){
+  const months=monthRange(period.from,period.to)
+  const sameYear=months.length>0&&months.every(ym=>ym.slice(0,4)===months[0].slice(0,4))
+  const buckets=months.map(ym=>{
+    const start=ym+'-01', end=monthEnd(ym)
+    const from=start<period.from?period.from:start
+    const to=end>period.to?period.to:end
+    const monthNum=Number(ym.slice(5))
+    return {
+      ym, from, to,
+      xLabel:sameYear?`${monthNum}月`:`${ym.slice(2,4)}/${ym.slice(5)}`,
+      tipTitle:from===start&&to===end?`${ym.slice(0,4)}年${monthNum}月`:from===to?shortDate(from):`${shortDate(from)} – ${shortDate(to)}`,
+      rows:[] as Row[]
+    }
+  })
+  const byMonth=new Map(buckets.map(b=>[b.ym,b]))
+  for(const r of rows) byMonth.get(r.date.slice(0,7))?.rows.push(r)
+  return buckets.map(b=>({from:b.from,to:b.to,xLabel:b.xLabel,tipTitle:b.tipTitle,...summary(b.rows),value:b.rows.at(-1)?.value}))
+}
 export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period,show:boolean,theme:Theme,inspect:(p:Period)=>void}){
   const [bars,setBars]=useState(false)
-  const [unit,setUnit]=useState<'day'|'week'>('day')
+  const [unit,setUnit]=useState<'day'|'week'|'month'>('day')
   const [hover,setHover]=useState<number|null>(null)
   const [active,setActive]=useState<'sales'|'profit'|null>(null)
   const gid=useId()
   const pal=palettes[theme]
   const days=dayCount(period)
   const interval=Math.max(unit==='day'?1:7,Math.ceil(days/90))
-  const series=points(rows,period,interval)
+  const series=unit==='month'?monthPoints(rows,period):(()=>{
+    const raw=points(rows,period,interval)
+    return raw.map((b,i)=>{
+      const to=i===raw.length-1?period.to:shift(b.date,interval-1)
+      return {...b,from:b.date,to,xLabel:shortDate(b.date),tipTitle:interval>1?`${shortDate(b.date)} – ${shortDate(to)}`:shortDate(b.date)}
+    })
+  })()
   const n=series.length
   const idx=hover!==null&&hover<n?hover:null
   const lines=[{id:'sales' as const,name:'销售额',color:pal.sales},{id:'profit' as const,name:'净利润',color:pal.profit}]
@@ -177,12 +202,11 @@ export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period
   const y=(v:number)=>(top-v)/(top-bottom)*100
   const ticks=Math.round((top-bottom)/step)
   const labels=Math.min(n,7)
-  const end=(i:number)=>i===n-1?period.to:shift(series[i].date,interval-1)
   function column(el:HTMLDivElement,clientX:number){
     const box=el.getBoundingClientRect(), f=(clientX-box.left)/box.width
     return Math.min(n-1,Math.max(0,bars?Math.floor(f*n):Math.round(f*(n-1))))
   }
-  const view=(i:number)=>inspect({from:series[i].date,to:end(i)})
+  const view=(i:number)=>inspect({from:series[i].from,to:series[i].to})
   const hovered=idx!==null?series[idx]:null
   const hoveredMargin=hovered&&hovered.sales?((hovered.profit/hovered.sales)*100).toFixed(1)+'%':null
   return <section className="card trend">
@@ -194,10 +218,11 @@ export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period
       ]}/>
       <Segmented value={unit} onChange={setUnit} label="趋势统计周期" className="unit-switch" options={[
         {id:'day',name:days>90?'分段':'按日'},
-        {id:'week',name:days>630?'分段':'按周'}
+        {id:'week',name:days>630?'分段':'按周'},
+        {id:'month',name:'按月'}
       ]}/>
     </div>
-    {!show||!rows.length?<Empty>{show?'该时段暂无流水':'金额已隐藏'}</Empty>:<div className="plot-wrap"><div className="plot" onPointerLeave={()=>setHover(null)}
+    {!show||!rows.length||!n?<Empty>{show?'该时段暂无流水':'金额已隐藏'}</Empty>:<div className="plot-wrap"><div className="plot" onPointerLeave={()=>setHover(null)}
       role="button" tabIndex={0} aria-label="查看区间流水。方向键选择时段，回车查看"
       onPointerMove={e=>setHover(column(e.currentTarget,e.clientX))}
       onClick={e=>view(column(e.currentTarget,e.clientX))} onBlur={()=>setHover(null)}
@@ -209,7 +234,7 @@ export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period
       {Array.from({length:ticks+1},(_,i)=><div className="gridline" style={{top:i/ticks*100+'%'}} key={i}><span>{axis(Math.round(top-i*step))}</span></div>)}
       {Array.from({length:labels},(_,i)=>{
         const index=Math.round((n-1)*i/Math.max(labels-1,1))
-        return <div key={i} className={'x-label '+(i%2===1&&i!==labels-1?'minor':'')+(idx===index?' active-x':'')} style={{left:x(index)+'%'}}>{shortDate(series[index].date)}</div>
+        return <div key={i} className={'x-label '+(i%2===1&&i!==labels-1?'minor':'')+(idx===index?' active-x':'')} style={{left:x(index)+'%'}}>{series[index].xLabel}</div>
       })}
       <svg className={bars?'bars-svg':'line-svg'} viewBox="0 0 800 220" preserveAspectRatio="none" role="img" aria-label="销售额与净利润变化" key={unit+period.from+period.to+active+bars+theme}>
         {bars&&idx!==null&&<rect className="col-beam" x={x(idx)*8-Math.min(34,400/n)} y={0} width={Math.min(68,800/n)} height={220} rx={6}/>}
@@ -253,7 +278,7 @@ export function Trend({rows,period,show,theme,inspect}:{rows:Row[],period:Period
         <div className={'tip'+(x(idx)>54?' flip':'')} style={{left:x(idx)+'%'}}>
           {theme==='doodle'&&<Pin size={14} className="tip-pin" aria-hidden="true"/>}
           <div className="tip-head">
-            <b>{shortDate(hovered.date)}{interval>1?' – '+shortDate(end(idx)):''}</b>
+            <b>{hovered.tipTitle}</b>
             {hovered.count>0&&<em>{hovered.count} 笔</em>}
           </div>
           {visible.map(l=><span key={l.id}><Dot color={l.color}/>{l.name}<b>{money(hovered[l.id])}</b></span>)}

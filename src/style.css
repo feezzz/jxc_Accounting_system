@@ -283,7 +283,7 @@ main{display:flex;flex-direction:column;gap:var(--gap);position:relative;padding
 /* Tables */
 .transactions .card-head h2{margin-right:8px}
 .recent-filter{margin-right:auto}
-.transactions,.inventory{overflow:hidden}
+.transactions,.inventory,.parties{overflow:hidden}
 .scroll{overflow:auto;scrollbar-width:thin}
 table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;text-align:left}
 th,td{border-bottom:1px solid var(--line);padding:0 14px;height:60px}
@@ -294,7 +294,7 @@ th:last-child,td:last-child{padding-right:18px}
 td{color:var(--text)}
 tr:last-child td{border-bottom:0}
 tbody tr{transition:background-color .14s}
-.transactions tbody tr{cursor:pointer}
+.transactions tbody tr,.parties tbody tr{cursor:pointer}
 tbody tr:hover,tbody tr:focus-visible{background:var(--surface-hover);outline:none}
 tbody tr:hover td:first-child,tbody tr:focus-visible td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 tbody tr:hover .row-chevron{color:var(--accent);transform:translateX(3px)}
@@ -320,6 +320,11 @@ td.num{color:var(--ink);font-size:13.5px}
 .sale{background:var(--good-bg);color:var(--good)}
 .buy{background:var(--blue-bg);color:var(--blue)}
 .badge.expense{background:var(--warn-bg);color:var(--warn)}
+.badge.mixed{background:var(--violet-bg);color:var(--violet)}
+.amount-cell{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px}
+.unpaid-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font:700 11px/18px var(--font-numbers);background:var(--warn-bg);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 38%,transparent)}
+.party-name b{color:var(--ink);font-size:13.5px}
+.party-stats div:last-child b{color:var(--ink)}
 .row-actions{gap:12px}
 
 .stock-cell{display:flex;flex-direction:column;gap:5px;min-width:96px}

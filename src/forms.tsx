@@ -68,6 +68,9 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const [title,setTitle]=useState(seed?.title||'')
   const [party,setParty]=useState(seed?.party||'')
   const [note,setNote]=useState(seed?.note||'')
+  const initialCredit=!!(old&&old.paid!==undefined&&old.paid<old.qty*old.price)
+  const [settled,setSettled]=useState<'settled'|'credit'>(initialCredit?'credit':'settled')
+  const [paidText,setPaidText]=useState(initialCredit?String(old!.paid!/100):'0')
   const [error,setError]=useState('')
   const [ledger]=useState(()=>calculate(book))
   const defaultPrice=(k:Kind,key:string)=>{
@@ -98,6 +101,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
     const chosen=key??options(k,c)[0]?.id??''
     setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'));setRefPrice('')
     setPrice(k==='expense'?'':defaultPrice(k,chosen));setCost(String(defaultCost(chosen)/100))
+    if(k!==kind){setSettled('settled');setPaidText('0')}
     setError('');setQty('1');setFees('')
   }
 
@@ -128,8 +132,11 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const validPrice=/^\d+(\.\d{1,2})?$/.test(price.trim())
   const validFees=!fees.trim()||/^\d+(\.\d{1,2})?$/.test(fees.trim())
   const validCost=!cost.trim()||/^\d+(\.\d{1,2})?$/.test(cost.trim())
+  const validPaid=!paidText.trim()||/^\d+(\.\d{1,2})?$/.test(paidText.trim())
   const oversold=sale&&product?.tracked&&validCount&&count>maxSellable
   const amount=validPrice&&(expense||validCount)?Math.round(Number(price.trim())*100)*(expense?1:count):NaN
+  const paidNum=validPaid?(paidText.trim()?Math.round(Number(paidText.trim())*100):0):NaN
+  const unpaidPreview=Number.isSafeInteger(amount)&&Number.isSafeInteger(paidNum)?amount-paidNum:NaN
   const costSum=!validCount?NaN:product?.tracked?(count<=stock?allocatedCost(value,count,stock):NaN):validCost?(cost.trim()?Math.round(Number(cost.trim())*100):0)*count:NaN
   const extra=validFees?(fees.trim()?Math.round(Number(fees.trim())*100):0):NaN
   const profit=sale&&!oversold&&Number.isSafeInteger(amount)&&Number.isSafeInteger(costSum)&&Number.isSafeInteger(extra)?amount-costSum-extra:NaN
@@ -144,9 +151,19 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
       if(!date ||date>localDate())throw Error('请选择有效的业务日期')
       if(!expense&&(!product||!product.name.trim())) throw Error('请填写商品或项目名称')
       if(!expense&&!/^\d+$/.test(qty))throw Error('请输入正整数数量')
+      const entryQty=expense?1:count
+      const entryPrice=cents(price)
+      const entryTotal=entryQty*entryPrice
+      let paidValue:number|undefined
+      if(settled==='credit'){
+        const paidCents=cents(paidText.trim()||'0')
+        if(paidCents>entryTotal)throw Error('已结金额不能大于单据金额')
+        if(paidCents<entryTotal)paidValue=paidCents
+      }
       const entry:Entry={id,kind,date,time:old?.time??nowTime(),cat,product:expense?'':product!.id,
-        title:expense?title.trim():'',qty:expense?1:count,price:cents(price),fees:expense?0:cents(fees||'0'),
-        cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim()}
+        title:expense?title.trim():'',qty:entryQty,price:entryPrice,fees:expense?0:cents(fees||'0'),
+        cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim(),
+        ...(paidValue!==undefined?{paid:paidValue}:{})}
       const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:cents(refPrice||'0')}):undefined)
       const stampText=sale?'成交 ✓':buy?'入库 ✓':'已记 ✓'
       commit(next,old?'单据已更新':kinds[kind]+'已记录',old?undefined:{burst:{label:stampText,tone:kind}})
@@ -197,6 +214,25 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             {recentParties.length>0&&!party&&<div className="party-chips">{recentParties.slice(0,4).map(p=><button key={p} type="button" onClick={()=>setParty(p)}>{p}</button>)}</div>}
           </div>
           <TextField label="备注" value={note} set={setNote} wide placeholder="选填" max={250}/>
+        </div>
+        <div className="settle-panel">
+          <div className="settle-head">
+            <span>结算状态</span>
+            <Segmented value={settled} onChange={v=>{setSettled(v);if(v==='credit'&&!paidText.trim())setPaidText('0');setError('')}} label="结算状态" options={[
+              {id:'settled',name:'已结清'},
+              {id:'credit',name:sale?'待收款':'待付款'}
+            ]}/>
+          </div>
+          {settled==='credit'&&<div className="settle-fields">
+            <MoneyField label={sale?'已收金额':'已付金额'} value={paidText} set={setPaidText}/>
+            <div className="settle-rest">
+              <span>{sale?'剩余待收':'剩余待付'}</span>
+              {!Number.isSafeInteger(unpaidPreview)?<b>—</b>:
+                unpaidPreview<0?<b className="negative">超出单据金额</b>:
+                unpaidPreview===0?<b className="good">¥0.00（即结清）</b>:
+                <b className="warn">{money(unpaidPreview,true)}</b>}
+            </div>
+          </div>}
         </div>
         {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isSafeInteger(amount)?money(amount,true):'—'}</b></span>
           {sale?<span>预计利润 <b className={Number.isSafeInteger(profit)?profit<0?'negative':'good':undefined}>{Number.isSafeInteger(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{validCount?`${stock+count} ${product?.unit||''}`:'—'}</b></span>}
@@ -276,7 +312,12 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
   const [copied,setCopied]=useState(false)
+  const [payText,setPayText]=useState('')
   const sale=r.kind==='sale',expense=r.kind==='expense'
+  const paidAmount=r.paid===undefined?r.total:r.paid
+  const settleText=r.unpaid>0
+    ? `${sale?'待收':'待付'} ${money(r.unpaid,true)}（${sale?'已收':'已付'} ${money(paidAmount,true)}）`
+    : '已结清'
   const no=docNo(r)
   async function copyNo(){
     try{
@@ -285,10 +326,32 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
       setTimeout(()=>setCopied(false),1800)
     }catch{/* 无剪贴板权限时忽略 */}
   }
+  function applyPayment(addCents:number){
+    setError('')
+    try{
+      if(addCents<=0)throw Error('结算金额必须大于 0')
+      if(addCents>r.unpaid)throw Error(`结算金额不能大于剩余未结金额（${money(r.unpaid,true)}）`)
+      const raw=book.entries.find(e=>e.id===r.id)
+      if(!raw)throw Error('单据不存在')
+      const nextPaid=paidAmount+addCents
+      const {paid:_old,...rest}=raw
+      const updated:Entry=nextPaid>=r.total?rest:{...rest,paid:nextPaid}
+      const done=nextPaid>=r.total
+      commit(replaceEntry(book,updated),done?'单据已结清':`${sale?'已登记回款':'已登记付款'} ${money(addCents,true)}`)
+    }catch(e){setError(failure(e))}
+  }
+  function submitPartial(){
+    setError('')
+    try{
+      if(!payText.trim())throw Error(sale?'请输入本次回款金额':'请输入本次付款金额')
+      applyPayment(cents(payText))
+    }catch(e){setError(failure(e))}
+  }
   const pairs=[
     ['业务时间',r.date+' '+r.time],['项目分类',catName(book,r.cat)],
     ...(!expense?[[sale?'销售单价':'进货单价',money(r.price,true)],['数量',r.qty+' '+r.item?.unit]]:[]),
     [kinds[r.kind]+'金额',money(r.total,true)],
+    ['结算状态',settleText],
     ...(sale?[['已售成本',money(r.cogs,true)],['单位成本',money(r.cogs/r.qty,true)]]:[]),
     ...(!expense?[['额外开支',money(r.fees,true)]]:[]),
     ...(r.item?.tracked?[['交易后库存',r.balance+' '+r.item.unit]]:[]),
@@ -305,7 +368,7 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
           </button>
         </div>
       </div>
-      <dl className="detail">{pairs.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <dl className="detail">{pairs.map(([k,v])=><div key={k}><dt>{k}</dt><dd className={k==='结算状态'?(r.unpaid>0?'warn':'good'):undefined}>{v}</dd></div>)}</dl>
       <div className="preview" data-tone={r.profit<0?'warn':r.profit>0?'good':'info'}>
         <span>{sale?'本单利润':'对利润的影响'}</span>
         <b className={r.profit<0?'negative':'good'}>{money(r.profit,true)}</b>
@@ -319,6 +382,21 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
           </div>
         </div>}
       </div>
+      {r.unpaid>0&&<div className="settle-box">
+        <div className="settle-box-head">
+          <span>{sale?'尚有待收款':'尚有待付款'} <b className="warn">{money(r.unpaid,true)}</b></span>
+          <button type="button" className="btn primary settle-all" onClick={()=>applyPayment(r.unpaid)}><Check size={15}/>全额结清</button>
+        </div>
+        <div className="settle-partial">
+          <div className="money-field">
+            <span>¥</span>
+            <input inputMode="decimal" value={payText} placeholder={sale?'本次回款金额':'本次付款金额'}
+              onFocus={e=>e.target.select()} onChange={e=>setPayText(e.target.value)}
+              onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();submitPartial()}}}/>
+          </div>
+          <button type="button" className="btn" onClick={submitPartial}>记入</button>
+        </div>
+      </div>}
       {confirm&&<p className="negative">删除后将重新计算库存和利润（删除后 5 秒内可撤销），确定删除吗？</p>}
       <ErrorText error={error}/>
     </div>

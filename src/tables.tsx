@@ -1,8 +1,8 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight,ShoppingCart,PackagePlus,Wallet,Sparkles,BookOpen,FileSpreadsheet,Palette,Copy,Check} from 'lucide-react'
-import {type Book,type Stock,type Row,type Kind,type Period,summary,money,kinds,searchKey,low,itemLabel,catName} from './ledger'
+import {ChevronLeft,ChevronRight,ArrowRight,Download,Search,Plus,SquarePen,TriangleAlert,ArrowLeftRight,ShoppingCart,PackagePlus,Wallet,Sparkles,BookOpen,FileSpreadsheet,Palette,Copy,Check,Users} from 'lucide-react'
+import {type Book,type Stock,type Row,type Kind,type Period,type PartyRole,summary,unpaidSummary,partyStatements,money,kinds,searchKey,low,itemLabel,catName} from './ledger'
 import {Item,CategoryText,Picker,Empty,Modal,Segmented} from './ui'
-import {exportRows,exportStock} from './storage'
+import {exportRows,exportStock,exportParties} from './storage'
 import {themeOptions,type Theme} from './themes'
 
 function Pager({count,offset,change}:{count:number,offset:number,change:(o:number)=>void}){
@@ -56,18 +56,19 @@ export function ProfitDialog({rows,close,period,book,onCopyReport}:{rows:Row[],c
     </div>
   </Modal>
 }
-type TableProps={book:Book,rows:Row[],open:(r:Row)=>void,show:boolean,kind?:Kind,recent?:boolean,more?:()=>void,onImport?:()=>void,cat?:string,focusItem?:string,changeCat?:(id:string)=>void}
-export function Transactions({book,rows,open,show,kind,recent=false,more,onImport,cat,focusItem,changeCat}:TableProps){
+type TableProps={book:Book,rows:Row[],open:(r:Row)=>void,show:boolean,kind?:Kind,recent?:boolean,more?:()=>void,onImport?:()=>void,cat?:string,focusItem?:string,focusParty?:string,changeCat?:(id:string)=>void}
+export function Transactions({book,rows,open,show,kind,recent=false,more,onImport,cat,focusItem,focusParty,changeCat}:TableProps){
   const [q,setQ]=useState('')
   const [filter,setFilter]=useState('')
   const [page,setPage]=useState(0)
   const hasFee=kind==='expense'
   const sales=kind==='sale'
-  const list=rows.filter(r=>(kind?hasFee?r.kind==='expense'||r.fees>0:r.kind===kind:!filter||r.kind===filter)&&(!cat||r.cat===cat)&&(!focusItem||r.product===focusItem)
+  const list=rows.filter(r=>(kind?hasFee?r.kind==='expense'||r.fees>0:r.kind===kind:!filter||(filter==='unpaid'?r.unpaid>0:r.kind===filter))&&(!cat||r.cat===cat)&&(!focusItem||r.product===focusItem)&&(!focusParty||r.party.trim()===focusParty)
     &&(!q||searchKey(r).includes(q.trim().toLowerCase()))).reverse()
   const amount=list.reduce((s,r)=>s+(hasFee&&r.kind!=='expense'?r.fees:r.total),0)
   const offset=page>=list.length?0:page
-  const options=[{id:'',name:'全部类型'},{id:'sale',name:'销售'},{id:'buy',name:'进货'},{id:'expense',name:'支出'}]
+  const recentOptions=[{id:'',name:'全部'},{id:'sale',name:'销售'},{id:'buy',name:'进货'},{id:'expense',name:'支出'}]
+  const filterOptions=[{id:'',name:'全部类型'},{id:'sale',name:'销售'},{id:'buy',name:'进货'},{id:'expense',name:'支出'},{id:'unpaid',name:'未结清'}]
   const total=summary(list)
   return <>
     {!recent&&!kind&&<Stats rows={list} show={show}/>}
@@ -78,12 +79,12 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,onImpor
     <section className="card transactions">
       {recent?<div className="card-head"><h2><ArrowLeftRight size={18}/>最近流水</h2>
         <Segmented value={filter} onChange={setFilter} label="筛选流水类型" className="recent-filter"
-          options={options.map(o=>({id:o.id,name:o.id?o.name:'全部'}))}/>
+          options={recentOptions}/>
         <button className="link" onClick={more}>查看全部 <ArrowRight size={16}/></button></div>:
         <div className="filters">
           <Query q={q} set={v=>{setQ(v);setPage(0)}} placeholder="搜索商品、单号、往来方"/>
           {changeCat&&<Picker label="筛选项目" value={cat||''} options={[{id:'',name:'全部分类'},...book.categories]} onChange={c=>{changeCat(c);setPage(0)}}/>}
-          {!kind&&<Picker label="筛选类型" value={filter} onChange={k=>{setFilter(k);setPage(0)}} options={options}/>}
+          {!kind&&<Picker label="筛选类型" value={filter} onChange={k=>{setFilter(k);setPage(0)}} options={filterOptions}/>}
           {onImport&&<button className="btn push" onClick={onImport}><FileSpreadsheet size={15}/>批量导入</button>}
           <button className={'btn'+(onImport?'':' push')} onClick={()=>exportRows(book,list,hasFee)} disabled={!list.length}><Download size={15}/>导出流水</button>
         </div>}
@@ -105,7 +106,10 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,onImpor
               <td className="desktop"><CategoryText c={book.categories.find(c=>c.id===r.cat)}/></td>
               <td className="desktop">{r.kind==='expense'?'—':r.qty+' '+r.item?.unit}</td>
               {sales&&<td className="num desktop">{show?money(r.price,true):'••••'}</td>}
-              <td className="num bold">{show?money(costOnly?r.fees:r.total,true):'••••'}</td>
+              <td className="num bold"><span className="amount-cell">
+                <span>{show?money(costOnly?r.fees:r.total,true):'••••'}</span>
+                {!costOnly&&r.unpaid>0&&<span className="unpaid-pill" title={r.kind==='sale'?'待收款':'待付款'}>欠 {show?money(r.unpaid):'••'}</span>}
+              </span></td>
               {sales&&<><td className="num desktop">{show?money(r.cogs,true):'••••'}</td><td className="num desktop">{show?money(r.fees,true):'••••'}</td></>}
               <td className={'num bold '+(sales?'':'desktop ')+(profit<0?'negative':profit?'good':'muted')}>{!show?'••••':r.kind==='buy'&&!profit?'—':(profit>0?'+':'')+money(profit,true)}</td>
               <td className="time desktop">{r.date.slice(recent?5:0)} &nbsp;{r.time}</td>
@@ -116,6 +120,87 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,onImpor
       </div>
       {!list.length&&<Empty>暂无符合条件的流水</Empty>}
       {!recent&&<Pager count={list.length} offset={offset} change={setPage}/>}
+    </section>
+  </>
+}
+
+const partyRoleMeta:Record<PartyRole,{name:string,cls:string}>={
+  customer:{name:'客户',cls:'sale'},
+  supplier:{name:'供应商',cls:'buy'},
+  mixed:{name:'双向',cls:'mixed'}
+}
+
+export function Parties({rows,show,onSelectParty,allUnpaidCount=0,onShowAll}:{rows:Row[],show:boolean,onSelectParty:(party:string)=>void,allUnpaidCount?:number,onShowAll?:()=>void}){
+  const [q,setQ]=useState('')
+  const [filter,setFilter]=useState('')
+  const [page,setPage]=useState(0)
+  const allParties=useMemo(()=>partyStatements(rows),[rows])
+  const unpaid=useMemo(()=>unpaidSummary(rows),[rows])
+  const hiddenUnpaid=Math.max(0,allUnpaidCount-unpaid.count)
+  const customerCount=useMemo(()=>allParties.filter(p=>p.role==='customer'||p.role==='mixed').length,[allParties])
+  const supplierCount=useMemo(()=>allParties.filter(p=>p.role==='supplier'||p.role==='mixed').length,[allParties])
+  const filtered=useMemo(()=>{
+    const term=q.trim().toLowerCase()
+    return allParties.filter(p=>{
+      if(term&&!p.party.toLowerCase().includes(term))return false
+      if(filter==='unpaid')return p.receivable>0||p.payable>0
+      if(filter==='customer')return p.role==='customer'||p.role==='mixed'
+      if(filter==='supplier')return p.role==='supplier'||p.role==='mixed'
+      return true
+    })
+  },[allParties,q,filter])
+  const offset=page>=filtered.length?0:page
+  return <>
+    {hiddenUnpaid>0&&onShowAll&&<div className="backup-banner">
+      <span>当前时段外还有 {hiddenUnpaid} 笔未结清单据，避免漏收漏付建议切换查看全部时段</span>
+      <button type="button" className="link" onClick={onShowAll}>查看全部时段 →</button>
+    </div>}
+    <div className="card stats party-stats">
+      <div>应收欠款<b className={unpaid.receivable>0?'warn':''}>{show?money(unpaid.receivable,true):'••••'}</b></div>
+      <div>应付欠款<b className={unpaid.payable>0?'negative':''}>{show?money(unpaid.payable,true):'••••'}</b></div>
+      <div>往来客户<b>{customerCount} 家</b></div>
+      <div>往来供应商<b>{supplierCount} 家</b></div>
+    </div>
+    <section className="card parties">
+      <div className="filters">
+        <Query q={q} set={v=>{setQ(v);setPage(0)}} placeholder="搜索客户、供应商或收款方"/>
+        <Picker label="筛选往来方" value={filter} onChange={v=>{setFilter(v);setPage(0)}} options={[
+          {id:'',name:'全部往来'},
+          {id:'unpaid',name:'仅看欠款'},
+          {id:'customer',name:'客户'},
+          {id:'supplier',name:'供应商'}
+        ]}/>
+        <button className="btn push" onClick={()=>exportParties(filtered)} disabled={!filtered.length}><Download size={15}/>导出对账单</button>
+      </div>
+      <div className="scroll">
+        <table>
+          <thead><tr>
+            <th>往来方</th><th>角色</th><th className="num">交易笔数</th><th className="num">销售额</th>
+            <th className="num">采购 / 支出</th><th className="num">贡献利润</th>
+            <th className="num">应收欠款</th><th className="num">应付欠款</th>
+            <th>最近交易</th><th>操作</th>
+          </tr></thead>
+          <tbody>{filtered.slice(offset,offset+10).map(p=>{
+            const role=partyRoleMeta[p.role]
+            const outflow=p.buys+p.expenses
+            return <tr key={p.party} tabIndex={0} onClick={()=>onSelectParty(p.party)}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelectParty(p.party)}}}>
+              <td className="party-name"><b>{p.party}</b></td>
+              <td><span className={'badge '+role.cls}>{role.name}</span></td>
+              <td className="num">{p.orderCount} 笔</td>
+              <td className="num">{p.sales?(show?money(p.sales,true):'••••'):<span className="muted">—</span>}</td>
+              <td className="num">{outflow?(show?money(outflow,true):'••••'):<span className="muted">—</span>}</td>
+              <td className={'num bold '+(p.profit<0?'negative':p.profit>0?'good':'muted')}>{!show?'••••':(p.profit>0?'+':'')+money(p.profit,true)}</td>
+              <td className="num">{p.receivable?<b className="warn">{show?money(p.receivable,true):'••••'}</b>:<span className="muted">—</span>}</td>
+              <td className="num">{p.payable?<b className="negative">{show?money(p.payable,true):'••••'}</b>:<span className="muted">—</span>}</td>
+              <td className="time">{p.lastDate}</td>
+              <td><button type="button" className="link" onClick={e=>{e.stopPropagation();onSelectParty(p.party)}}>查看流水 <ChevronRight size={14}/></button></td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>
+      {!filtered.length&&<Empty>{allParties.length?'暂无符合筛选条件的往来方':'当前时段暂无往来方记录（记账时填写客户、供应商或收款方即可自动对账）'}</Empty>}
+      <Pager count={filtered.length} offset={offset} change={setPage}/>
     </section>
   </>
 }
@@ -166,7 +251,7 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
   </section>
 }
 
-export type QuickCommand='sale'|'buy'|'expense'|'import'|'switch'|'motion'|'theme:doodle'|'theme:cartoon'|'theme:japanese'
+export type QuickCommand='sale'|'buy'|'expense'|'parties'|'import'|'switch'|'motion'|'theme:doodle'|'theme:cartoon'|'theme:japanese'
 type CommandItem={key:string,group:'cmd'|'goods'|'rows',run:()=>void,node:ReactNode}
 
 export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand,account,motion,theme}:{
@@ -185,6 +270,7 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
         {id:'sale' as const,label:'新建销售开单',keys:'销售 开单 sale s',Icon:ShoppingCart,badge:'S'},
         {id:'buy' as const,label:'登记进货入库',keys:'进货 入库 buy b',Icon:PackagePlus,badge:'B'},
         {id:'expense' as const,label:'记一笔费用支出',keys:'支出 费用 expense e',Icon:Wallet,badge:'E'},
+        {id:'parties' as const,label:'往来对账中心',keys:'往来 对账 欠款 应收 应付 客户 供应商 parties',Icon:Users,badge:'对账'},
         {id:'import' as const,label:'批量导入历史表格（Excel / CSV）',keys:'导入 excel csv 表格 模板 import i',Icon:FileSpreadsheet,badge:'I'},
         {id:'switch' as const,label:account==='demo'?'切换到「我的账本」':'切换到「演示账本」',keys:'切换 账本 演示 我的 switch',Icon:BookOpen,badge:'账本'},
         ...themeOptions.filter(t=>t.id!==theme).map(t=>({
