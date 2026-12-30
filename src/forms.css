@@ -52,6 +52,8 @@ input::placeholder{color:var(--muted);opacity:.75}
 .books button>span small{display:block;margin-top:2px;color:var(--muted);font-size:11.5px;font-weight:450}
 .books button:not(.current)>svg:last-child{opacity:.45}
 .book-pop .manage{border-top:1px solid var(--line);margin-top:3px;padding-top:11px}
+.book-pop .status{min-width:0}
+.book-pop .status span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .date-pop{width:254px;left:auto;right:0}
 .profit-head .date-pop{right:auto;left:0;transform-origin:top left}
 .presets{display:grid;grid-template-columns:1fr 1fr;gap:4px}
@@ -149,6 +151,28 @@ dialog.small{width:min(calc(100vw - 24px),460px)}
 .data-body .muted{margin:8px 0 18px}
 .backup-status{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:9px;background:var(--good-bg);color:var(--good);font-size:12.5px;font-weight:600;margin-top:10px}
 .backup-status.due{background:var(--warn-bg);color:var(--warn)}
+.autosync-card{display:grid;gap:10px;margin-top:12px;padding:13px 14px;border-radius:11px;background:var(--surface-2);border:1.5px solid var(--border)}
+.autosync-card.is-ready{background:var(--good-bg);border-color:color-mix(in srgb,var(--good) 42%,transparent)}
+.autosync-card.is-warn{background:var(--warn-bg);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.autosync-card.is-error{background:var(--red-bg);border-color:color-mix(in srgb,var(--red) 45%,transparent)}
+.autosync-card.is-unsupported{padding:10px 12px;border-style:dashed}
+.autosync-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.autosync-title{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink)}
+.autosync-card.is-ready .autosync-title svg{color:var(--good)}
+.autosync-card.is-warn .autosync-title svg{color:var(--warn)}
+.autosync-card.is-error .autosync-title svg{color:var(--red)}
+.autosync-pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.autosync-card.is-ready .autosync-pill{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,transparent)}
+.autosync-card.is-warn .autosync-pill{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 38%,transparent)}
+.autosync-card.is-error .autosync-pill{color:var(--red);border-color:color-mix(in srgb,var(--red) 38%,transparent)}
+.autosync-desc{font-size:12px;line-height:1.55;color:var(--text)}
+.autosync-card.is-error .autosync-desc{color:var(--red);font-weight:550}
+.autosync-file{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:12px}
+.autosync-file strong{color:var(--ink);font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.autosync-file span{color:var(--muted);font-family:var(--font-numbers);font-size:11.5px}
+.autosync-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.autosync-actions .btn{height:34px;padding:0 12px;font-size:12.5px}
+.autosync-actions .autosync-main{flex:1}
 .data-buttons button{flex:1}
 .data-import-card{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:13px 14px;border-radius:11px;background:var(--surface-2);border:1.5px dashed var(--border)}
 .data-import-card b{display:block;font-size:13px;color:var(--ink)}

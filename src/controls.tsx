@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowRight,CalendarDays,Check,ChevronDown,Download,Upload,HardDrive,TriangleAlert,BookOpen,FileSpreadsheet,ShieldCheck} from 'lucide-react'
+import {ArrowRight,CalendarDays,Check,ChevronDown,Download,Upload,HardDrive,TriangleAlert,BookOpen,FileSpreadsheet,ShieldCheck,FolderSync,RefreshCw,Unlink} from 'lucide-react'
 import {type Account,type BackupMeta,accountNames,backupReminder,download,downloadImportTemplate} from './storage'
+import {type SyncState} from './autosync'
 import {type Book,type Period,type Stock,calculate,localDate,shift,failure,low,kinds,money} from './ledger'
 import {parseCsvImport,type ImportMode,type ImportResult} from './importer'
 import {Choice,Modal,Item,AnimatedPop,Segmented} from './ui'
@@ -156,17 +157,30 @@ export function ImportDialog({book,account,commit,close}:{book:Book,account:Acco
   </Modal>
 }
 
-export function DataDialog({book,account,backupMeta,onBackedUp,onOpenImport,commit,activate,close}:{
-  book:Book,account:Account,backupMeta:BackupMeta,onBackedUp:()=>void,onOpenImport:()=>void,
+function formatSyncTime(ts:number){
+  if(!ts)return '已授权，变更后自动写入'
+  return '上次同步 '+new Date(ts).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+}
+
+export function DataDialog({book,account,backupMeta,syncState,onBindFile,onSyncFileNow,onUnbindFile,onBackedUp,onOpenImport,commit,activate,close}:{
+  book:Book,account:Account,backupMeta:BackupMeta,syncState:SyncState,
+  onBindFile:()=>Promise<void>|void,onSyncFileNow:()=>Promise<void>|void,onUnbindFile:()=>Promise<void>|void,
+  onBackedUp:()=>void,onOpenImport:()=>void,
   commit:Commit,activate:(v:Account)=>void,close:()=>void
 }){
   const input=useRef<HTMLInputElement>(null)
   const [incoming,setIncoming]=useState<Book>()
   const [error,setError]=useState('')
+  const [syncBusy,setSyncBusy]=useState(false)
   const hint=backupReminder(account,backupMeta,book.entries.length)
   function backup(){
     download(JSON.stringify(book,null,2),accountNames[account]+'备份')
     onBackedUp()
+  }
+  async function runSyncAction(fn:()=>Promise<void>|void){
+    if(syncBusy)return
+    setSyncBusy(true)
+    try{await fn()}finally{setSyncBusy(false)}
   }
   async function read(file?:File){
     if(!file)return
@@ -177,15 +191,102 @@ export function DataDialog({book,account,backupMeta,onBackedUp,onOpenImport,comm
       setIncoming(parsed)
     }catch{setError('无法读取这份备份，请选择盈记导出的有效 JSON 账本。')}
   }
-  const lastDate=backupMeta.lastBackupAt?new Date(backupMeta.lastBackupAt).toLocaleDateString('zh-CN'):'从未导出'
+  const lastDate=backupMeta.lastBackupAt?new Date(backupMeta.lastBackupAt).toLocaleDateString('zh-CN'):'从未备份'
+  const autoSyncCard=(()=>{
+    switch(syncState.status){
+      case 'unsupported':
+        return <div className="autosync-card is-unsupported">
+          <div className="autosync-head">
+            <span className="autosync-title"><FolderSync size={15}/>本地文件直连自动备份</span>
+            <span className="autosync-pill">不支持</span>
+          </div>
+          <div className="autosync-desc">当前浏览器暂不支持直连本地文件，可使用 Chrome / Edge 桌面版，或通过下方按钮手动导出 JSON 备份。</div>
+        </div>
+      case 'unbound':
+        return <div className="autosync-card">
+          <div className="autosync-head">
+            <span className="autosync-title"><FolderSync size={15}/>本地文件直连自动备份</span>
+            <span className="autosync-pill">未绑定</span>
+          </div>
+          <div className="autosync-desc">绑定一个本地 JSON 文件后，每次记账、修改或撤销将自动写入磁盘，清缓存也不怕丢账。</div>
+          <div className="autosync-actions">
+            <button type="button" className="btn autosync-main" disabled={syncBusy} onClick={()=>runSyncAction(onBindFile)}>
+              <FolderSync size={15}/>绑定本地备份文件
+            </button>
+          </div>
+        </div>
+      case 'ready':
+        return <div className="autosync-card is-ready">
+          <div className="autosync-head">
+            <span className="autosync-title"><FolderSync size={15}/>本地文件直连自动备份</span>
+            <span className="autosync-pill">已直连</span>
+          </div>
+          <div className="autosync-file">
+            <strong title={syncState.fileName}>{syncState.fileName}</strong>
+            <span>{formatSyncTime(syncState.lastSyncedAt)}</span>
+          </div>
+          <div className="autosync-actions">
+            <button type="button" className="btn autosync-main" disabled={syncBusy} onClick={()=>runSyncAction(onSyncFileNow)}>
+              <RefreshCw size={14}/>立即同步
+            </button>
+            <button type="button" className="btn" disabled={syncBusy} onClick={()=>runSyncAction(onUnbindFile)}>
+              <Unlink size={14}/>解除绑定
+            </button>
+          </div>
+        </div>
+      case 'needs-permission':
+        return <div className="autosync-card is-warn">
+          <div className="autosync-head">
+            <span className="autosync-title"><TriangleAlert size={15}/>本地文件直连自动备份</span>
+            <span className="autosync-pill">需重新授权</span>
+          </div>
+          <div className="autosync-file">
+            <strong title={syncState.fileName}>{syncState.fileName}</strong>
+            <span>等待写入授权</span>
+          </div>
+          <div className="autosync-desc">浏览器重启后出于安全策略会暂停静默写入，点击下方按钮授权即可恢复自动备份。</div>
+          <div className="autosync-actions">
+            <button type="button" className="btn primary autosync-main" disabled={syncBusy} onClick={()=>runSyncAction(onSyncFileNow)}>
+              <RefreshCw size={14}/>重新授权并同步
+            </button>
+            <button type="button" className="btn" disabled={syncBusy} onClick={()=>runSyncAction(onUnbindFile)}>
+              <Unlink size={14}/>解除绑定
+            </button>
+          </div>
+        </div>
+      case 'error':
+        return <div className="autosync-card is-error">
+          <div className="autosync-head">
+            <span className="autosync-title"><TriangleAlert size={15}/>本地文件直连自动备份</span>
+            <span className="autosync-pill">同步失败</span>
+          </div>
+          {syncState.fileName&&<div className="autosync-file">
+            <strong title={syncState.fileName}>{syncState.fileName}</strong>
+            <span>写入异常</span>
+          </div>}
+          <div className="autosync-desc">写入失败：{syncState.reason}</div>
+          <div className="autosync-actions">
+            {syncState.fileName?<button type="button" className="btn primary autosync-main" disabled={syncBusy} onClick={()=>runSyncAction(onSyncFileNow)}>
+              <RefreshCw size={14}/>立即同步
+            </button>:<button type="button" className="btn primary autosync-main" disabled={syncBusy} onClick={()=>runSyncAction(onBindFile)}>
+              <FolderSync size={15}/>绑定本地备份文件
+            </button>}
+            <button type="button" className="btn" disabled={syncBusy} onClick={()=>runSyncAction(onUnbindFile)}>
+              <Unlink size={14}/>解除绑定
+            </button>
+          </div>
+        </div>
+    }
+  })()
   return <Modal title="账本与数据管理" close={close} small>
     <div className="modal-body data-body">
       <Books account={account} activate={activate}/>
       <p><HardDrive size={17}/>当前账本有 <b>{book.products.length}</b> 个商品或服务，<b>{book.entries.length}</b> 笔流水</p>
       <div className={'backup-status'+(hint?' due':'')}>
         <ShieldCheck size={16}/>
-        <span>{hint?`${hint}，建议点击下方导出备份`:`上次导出备份：${lastDate}`}</span>
+        <span>{hint?`${hint}，建议点击下方导出或同步备份`:`上次备份：${lastDate}`}</span>
       </div>
+      {autoSyncCard}
       <div className="muted">数据 100% 保存在当前浏览器本地，个人使用可轻松存储上万笔流水。清理浏览器缓存或更换电脑前请先导出 JSON 备份。</div>
       <div className="data-buttons">
         <button type="button" className="btn primary" onClick={backup}><Download size={16}/>导出 JSON 备份</button>

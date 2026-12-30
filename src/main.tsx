@@ -3,6 +3,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {LayoutDashboard, PackagePlus, ShoppingCart, Boxes,Wallet,ScrollText,Plus,Database, CircleHelp, Layers3, Search, Bell, ChevronDown, Eye, EyeOff, Check, SquarePen, CircleAlert,Menu,BookOpen,Sparkles,FileSpreadsheet,RotateCcw} from 'lucide-react'
 import {type Book,type Kind,type Row,type Stock,type Period,type Category,calculate,inside,low,itemLabel,money,summary} from './ledger'
 import {load,persist,type Account,type BackupMeta,accountNames,loadBackupMeta,saveBackupMeta,recordBackupChange,markBackedUp,backupReminder} from './storage'
+import {type SyncState,isFileSyncSupported,initFileSync,bindBackupFile,syncBackupFile,unbindBackupFile} from './autosync'
 import {Brand,Avatar,CatIcon,accent,Modal,AnimatedPop,Segmented} from './ui'
 import {Metrics,Trend,Breakdown,Profit} from './charts'
 import {HeroCompanion,CelebrationFX,loadTheme,saveTheme,themeOptions,ThemeIcon,type Theme,type BurstEvent} from './themes'
@@ -52,6 +53,9 @@ function App(){
   const [boost,setBoost]=useState(0)
   const [burst,setBurst]=useState<BurstEvent|null>(null)
   const [backupMeta,setBackupMeta]=useState(()=>loadBackupMeta(state.account))
+  const [syncState,setSyncState]=useState<SyncState>(()=>isFileSyncSupported()?{status:'unbound'}:{status:'unsupported'})
+  const accountRef=useRef(account)
+  accountRef.current=account
   const [mobile,setMobile]=useState(false)
   const [mobileClosing,setMobileClosing]=useState(false)
   const [toast,setToast]=useState<ToastState|null>(null)
@@ -97,6 +101,12 @@ function App(){
     notify(next?'已开启事件交互特效':'已关闭动态特效','info')
   }
 
+  useEffect(()=>{
+    let cancelled=false
+    void initFileSync(account).then(next=>{if(!cancelled)setSyncState(next)})
+    return ()=>{cancelled=true}
+  },[account])
+
   useEffect(()=>()=>{
     clearTimeout(toastTimers.current.a)
     clearTimeout(toastTimers.current.b)
@@ -122,6 +132,15 @@ function App(){
     return best
   },[rows])
   const backupHint=backupReminder(account,backupMeta,book.entries.length)
+  const syncWarn=syncState.status==='needs-permission'||syncState.status==='error'
+  const syncReadyText=syncState.status==='ready'?`已直连自动备份 · ${syncState.fileName}`:''
+  const statusText=backupHint||(
+    syncReadyText||
+    (syncState.status==='needs-permission'?`待重新授权 · ${syncState.fileName}`:
+      syncState.status==='error'?`自动备份异常 · ${syncState.fileName||'请重试'}`:
+      '数据已保存在本地浏览器')
+  )
+  const heroBackupHint=backupHint||syncReadyText
   const category=book.categories.find(c=>c.id===cat)
   const home=page==='home'
   const heading=category?.name||nav.find(n=>n.key===page)?.name
@@ -138,7 +157,50 @@ function App(){
   function history(s:Stock){go('all');setFocus(s.item.id);setTime('all')}
   function activate(a:Account){
     if(a===account){setPop(null);return}
-    setState(load(a));setBackupMeta(loadBackupMeta(a));setStale(false);setTime('30');setShow(true);go('home');notify('已切换到'+accountNames[a],'info')
+    setState(load(a));setBackupMeta(loadBackupMeta(a));setSyncState(isFileSyncSupported()?{status:'unbound'}:{status:'unsupported'});setStale(false);setTime('30');setShow(true);go('home');notify('已切换到'+accountNames[a],'info')
+  }
+  function autoSync(nextAccount:Account,nextBook:Book){
+    void syncBackupFile(nextAccount,nextBook,false).then(res=>{
+      if(res.synced){
+        const meta=markBackedUp(nextAccount)
+        if(accountRef.current===nextAccount){setSyncState(res.state);setBackupMeta(meta)}
+      }else if(accountRef.current===nextAccount&&(res.state.status==='needs-permission'||res.state.status==='error')){
+        setSyncState(res.state)
+      }
+    })
+  }
+  async function handleBindFile(){
+    const target=account
+    const res=await bindBackupFile(target,book)
+    if(res.cancelled)return
+    if(accountRef.current===target)setSyncState(res.state)
+    if(res.synced){
+      const meta=markBackedUp(target)
+      if(accountRef.current===target)setBackupMeta(meta)
+      notify(res.state.status==='ready'?`已绑定并同步到 ${res.state.fileName}`:'已绑定本地备份文件','ok')
+    }else if(res.state.status==='error'){
+      notify(`绑定失败：${res.state.reason}`,'warn')
+    }
+  }
+  async function handleSyncFileNow(){
+    const target=account
+    const res=await syncBackupFile(target,book,true)
+    if(accountRef.current===target)setSyncState(res.state)
+    if(res.synced){
+      const meta=markBackedUp(target)
+      if(accountRef.current===target)setBackupMeta(meta)
+      notify(res.state.status==='ready'?`已同步到 ${res.state.fileName}`:'已同步到本地文件','ok')
+    }else if(res.state.status==='needs-permission'){
+      notify('未获得写入权限，请允许访问备份文件','warn')
+    }else if(res.state.status==='error'){
+      notify(`同步失败：${res.state.reason}`,'warn')
+    }
+  }
+  async function handleUnbindFile(){
+    const target=account
+    const next=await unbindBackupFile(target)
+    if(accountRef.current===target)setSyncState(next)
+    notify('已解除本地文件自动备份绑定','info')
   }
   function commit(next:Book,message:string,opts?:CommitOptions){
     const prevMeta=backupMeta
@@ -161,6 +223,7 @@ function App(){
     if(cat&&!next.categories.some(c=>c.id===cat))go('home')
     if(focus&&!next.products.some(p=>p.id===focus))setFocus('')
     close();notify(message,opts?.undoBook?'warn':'ok',opts?.undoBook,opts?.undoBook?prevMeta:undefined)
+    autoSync(account,next)
   }
   function undoDelete(){
     if(!toast?.undoBook)return
@@ -169,6 +232,7 @@ function App(){
       setState(restored)
       if(toast.undoMeta)setBackupMeta(saveBackupMeta(account,toast.undoMeta))
       notify('已撤销删除，单据已恢复','ok')
+      autoSync(account,toast.undoBook)
     }catch{notify('恢复失败，请刷新页面重试','warn')}
   }
   async function copyReport(){
@@ -259,7 +323,7 @@ function App(){
   const addCat=<button className="add-cat" onClick={()=>dialog({type:'cat'})}><Plus size={16}/>新增项目分类</button>
   const settings=<>
     <button className="manage" onClick={()=>dialog({type:'import'})}><FileSpreadsheet size={16}/>批量导入（Excel / CSV）</button>
-    <button className="manage" onClick={()=>dialog({type:'data'})}><Database size={16}/>账本与备份{backupHint&&<i className="menu-dot"/>}</button>
+    <button className="manage" onClick={()=>dialog({type:'data'})}><Database size={16}/>账本与备份{(backupHint||syncWarn)&&<i className="menu-dot"/>}</button>
     <button className="manage" onClick={()=>dialog({type:'help'})}><CircleHelp size={16}/>使用说明与快捷键</button>
   </>
   const themeSwitcher=<Segmented value={theme} onChange={changeTheme} label="切换界面风格" className="theme-switch"
@@ -308,7 +372,7 @@ function App(){
           <AnimatedPop open={pop==='account'} className="book-pop">
             <Books account={account} activate={activate}/>
             {settings}
-            <div className={'status'+(backupHint?' warn':'')}><i/>{backupHint||'数据已保存在本地浏览器'}</div>
+            <div className={'status'+(backupHint||syncWarn?' warn':'')} title={statusText}><i/><span>{statusText}</span></div>
           </AnimatedPop>
         </div>
       </div></header>
@@ -330,7 +394,7 @@ function App(){
             </div>
           </div>
           <HeroCompanion theme={theme} profit={periodTotals.profit} margin={marginText} topProduct={topProductName}
-            warnings={warnings} backupHint={backupHint} boost={boost}
+            warnings={warnings} backupHint={heroBackupHint} boost={boost}
             onWarnings={()=>go('stock','',true)} onCopyReport={copyReport}/>
         </section>:<div className="page-head">
           <div className="heading">
@@ -376,6 +440,7 @@ function App(){
       duplicate={()=>dialog({type:'entry',prefill:modal.row,kind:modal.row.kind})}/>}
     {modal?.type==='cat'&&<CategoryForm {...shared} category={modal.category}/>}
     {modal?.type==='data'&&<DataDialog {...shared} activate={activate} account={account} backupMeta={backupMeta}
+      syncState={syncState} onBindFile={handleBindFile} onSyncFileNow={handleSyncFileNow} onUnbindFile={handleUnbindFile}
       onBackedUp={()=>{setBackupMeta(markBackedUp(account));notify('JSON 备份已导出','ok')}}
       onOpenImport={()=>dialog({type:'import'})}/>}
     {modal?.type==='import'&&<ImportDialog {...shared} account={account}/>}
