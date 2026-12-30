@@ -97,8 +97,8 @@ export function formatRowsCsv(book:Book,rows:Row[],feesOnly=false):string{
   if(feesOnly)return formatCsv([['单据编号','日期','时间','来源','分类','项目或型号','费用金额','往来方','备注'],
     ...rows.map(r=>[docNo(r),r.date,r.time,r.kind==='expense'?'独立支出':kinds[r.kind]+'额外开支',
       catName(book,r.cat),r.item?.name||r.title,(r.kind==='expense'?r.total:r.fees)/100,r.party,r.note])])
-  return formatCsv([['单据编号','日期','时间','类型','分类','库存管理','项目或型号','配置或规格','颜色或香型','单位','数量','单价','单位成本','交易金额','已售成本','额外开支','利润影响','已结金额','往来方','备注'],
-    ...rows.map(r=>[docNo(r),r.date,r.time,kinds[r.kind],catName(book,r.cat),r.kind==='expense'?'':r.item?.tracked?'实物':'服务',r.item?.name||r.title,r.item?.spec||'',r.item?.color||'',r.item?.unit||'',r.qty,r.price/100,r.kind==='sale'&&r.item&&!r.item.tracked?r.cost/100:'',r.total/100,r.cogs/100,r.fees/100,r.profit/100,r.paid===undefined?'':r.paid/100,r.party,r.note])])
+  return formatCsv([['单据编号','日期','时间','类型','分类','库存管理','项目或型号','配置或规格','颜色或香型','单位','数量','单价','单位成本','交易金额','已售成本','额外开支','利润影响','已结金额','组合单号','往来方','备注'],
+    ...rows.map(r=>[docNo(r),r.date,r.time,kinds[r.kind],catName(book,r.cat),r.kind==='expense'?'':r.item?.tracked?'实物':'服务',r.item?.name||r.title,r.item?.spec||'',r.item?.color||'',r.item?.unit||'',r.qty,r.price/100,r.kind==='sale'&&r.item&&!r.item.tracked?r.cost/100:'',r.total/100,r.cogs/100,r.fees/100,r.profit/100,r.paid===undefined?'':r.paid/100,r.batchId||'',r.party,r.note])])
 }
 export function exportRows(book:Book,rows:Row[],feesOnly=false){
   download(formatRowsCsv(book,rows,feesOnly),feesOnly?'费用支出':'交易流水',true)

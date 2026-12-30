@@ -1,6 +1,7 @@
-import {useMemo,useState,type ReactNode} from 'react'
-import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy, CopyPlus} from 'lucide-react'
-import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,kinds,colors,allocatedCost} from './ledger'
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {createPortal} from 'react-dom'
+import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy, CopyPlus, Printer, X, Layers} from 'lucide-react'
+import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,appendBatchEntries,allocateBatchPaid,batchRows,batchSummary,batchDocNo,formatReceiptText,kinds,colors,allocatedCost} from './ledger'
 import {Modal,Picker,Item,accent,Segmented,useModalClose} from './ui'
 import type {BurstEvent} from './themes'
 
@@ -47,6 +48,9 @@ function ProductFields({p,change,inline=false,refPrice='',setRefPrice}:{p:Produc
 }
 
 type EntryOptions={kind:Kind,existing?:Entry,prefill?:Entry,cat?:string,product?:string}
+type ExtraLine={key:string,cat:string,pid:string,qty:string,price:string,cost:string}
+const moneyRe=/^\d+(\.\d{1,2})?$/
+
 export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Props){
   const old=initial.existing
   const seed=old||initial.prefill
@@ -71,6 +75,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const initialCredit=!!(old&&old.paid!==undefined&&old.paid<old.qty*old.price)
   const [settled,setSettled]=useState<'settled'|'credit'>(initialCredit?'credit':'settled')
   const [paidText,setPaidText]=useState(initialCredit?String(old!.paid!/100):'0')
+  const [extraLines,setExtraLines]=useState<ExtraLine[]>([])
   const [error,setError]=useState('')
   const [ledger]=useState(()=>calculate(book))
   const defaultPrice=(k:Kind,key:string)=>{
@@ -81,6 +86,10 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const defaultCost=(key:string)=>ledger.rows.findLast(r=>r.kind==='sale'&&r.product===key)?.cost||0
   const [price,setPrice]=useState(seed?String(seed.price/100):defaultPrice(kind,pid))
   const [cost,setCost]=useState(()=>String((seed?.cost??defaultCost(pid))/100))
+
+  const allowMulti=!old&&!expense
+  const multiMode=allowMulti&&extraLines.length>0
+  const eligibleAll=useMemo(()=>book.products.filter(p=>!buy||p.tracked),[book.products,buy])
 
   // Historical party suggestions (most recent first, matching kind prioritized)
   const recentParties=useMemo(()=>{
@@ -101,54 +110,220 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
     const chosen=key??options(k,c)[0]?.id??''
     setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'));setRefPrice('')
     setPrice(k==='expense'?'':defaultPrice(k,chosen));setCost(String(defaultCost(chosen)/100))
-    if(k!==kind){setSettled('settled');setPaidText('0')}
-    setError('');setQty('1');setFees('')
+    if(k!==kind){setSettled('settled');setPaidText('0');setExtraLines([]);setFees('')}
+    else if(!extraLines.length)setFees('')
+    setError('');setQty('1')
   }
 
   const pos=book.entries.findIndex(e=>e.id===id)
-  let prior=ledger.byId.get(pid)
-  if(pid&&date&&(old||date!==localDate())){
-    try {
-      const entries=book.entries.filter((r,i)=>r.product===pid&&i!==pos&&
-        (r.date<date||(r.date===date&&(pos<0||i<pos))))
-      prior=calculate({...book,entries}).byId.get(pid)
-    } catch { prior=undefined }
-  }
-  const stock=prior?.qty??0, value=prior?.value??0
-  let maxSellable=stock
-  if(sale&&product?.tracked&&pid&&date){
-    let running=stock, minBal=stock
-    const after=book.entries
-      .filter((r,i)=>r.product===pid&&i!==pos&&(r.date>date||(r.date===date&&pos>=0&&i>pos)))
-      .sort((a,b)=>a.date.localeCompare(b.date))
-    for(const r of after){
-      running+=r.kind==='buy'?r.qty:r.kind==='sale'?-r.qty:0
-      if(running<minBal)minBal=running
+  const stockMap=useMemo(()=>{
+    const out=new Map<string,{stock:number,value:number,maxSellable:number}>()
+    const todayStr=localDate()
+    let baseById:Map<string,Stock>|undefined=ledger.byId
+    if(date&&(old||date!==todayStr)){
+      try{
+        const priorEntries=old
+          ? book.entries.filter((r,i)=>r.product===pid&&i!==pos&&(r.date<date||(r.date===date&&i<pos)))
+          : book.entries.filter(r=>r.date<=date)
+        baseById=calculate({...book,entries:priorEntries}).byId
+      }catch{baseById=undefined}
     }
-    maxSellable=Math.max(0,minBal)
-  }
+    for(const p of book.products){
+      const prior=baseById?.get(p.id)
+      const s=prior?.qty??0
+      const v=prior?.value??0
+      let max=s
+      if(sale&&p.tracked&&date){
+        let running=s, minBal=s
+        const after=book.entries
+          .filter((r,i)=>r.product===p.id&&i!==pos&&(r.date>date||(r.date===date&&pos>=0&&i>pos)))
+          .sort((a,b)=>a.date.localeCompare(b.date))
+        for(const r of after){
+          running+=r.kind==='buy'?r.qty:r.kind==='sale'?-r.qty:0
+          if(running<minBal)minBal=running
+        }
+        max=Math.max(0,minBal)
+      }
+      out.set(p.id,{stock:s,value:v,maxSellable:max})
+    }
+    return out
+  },[book,ledger,date,old,pos,pid,sale])
+
+  const mainInfo=stockMap.get(pid)??{stock:0,value:0,maxSellable:0}
+  const stock=mainInfo.stock, value=mainInfo.value, maxSellable=mainInfo.maxSellable
   const count=Number(qty)
   const validCount=/^\d+$/.test(qty)&&count>0
-  const validPrice=/^\d+(\.\d{1,2})?$/.test(price.trim())
-  const validFees=!fees.trim()||/^\d+(\.\d{1,2})?$/.test(fees.trim())
-  const validCost=!cost.trim()||/^\d+(\.\d{1,2})?$/.test(cost.trim())
-  const validPaid=!paidText.trim()||/^\d+(\.\d{1,2})?$/.test(paidText.trim())
-  const oversold=sale&&product?.tracked&&validCount&&count>maxSellable
-  const amount=validPrice&&(expense||validCount)?Math.round(Number(price.trim())*100)*(expense?1:count):NaN
+  const validFees=!fees.trim()||moneyRe.test(fees.trim())
+  const validPaid=!paidText.trim()||moneyRe.test(paidText.trim())
+
+  const requestedByPid=new Map<string,number>()
+  const parsedLines=!expense?[
+    {key:'main',cat,pid,product,qty,price,cost,creating},
+    ...extraLines.map(l=>({
+      key:l.key,cat:l.cat,pid:l.pid,
+      product:book.products.find(p=>p.id===l.pid),
+      qty:l.qty,price:l.price,cost:l.cost,creating:false
+    }))
+  ].map(spec=>{
+    const n=Number(spec.qty)
+    const okQty=/^\d+$/.test(spec.qty)&&n>0
+    const okPrice=moneyRe.test(spec.price.trim())
+    const okCost=!spec.cost.trim()||moneyRe.test(spec.cost.trim())
+    const priceCents=okPrice?Math.round(Number(spec.price.trim())*100):NaN
+    const costCents=okCost?(spec.cost.trim()?Math.round(Number(spec.cost.trim())*100):0):NaN
+    const lineTotal=okQty&&Number.isSafeInteger(priceCents)?priceCents*n:NaN
+    if(spec.product?.tracked&&spec.pid&&okQty){
+      requestedByPid.set(spec.pid,(requestedByPid.get(spec.pid)??0)+n)
+    }
+    return {...spec,n,okQty,okPrice,okCost,priceCents,costCents,lineTotal}
+  }):[]
+
+  const oversoldPids=new Set<string>()
+  let oversoldMessage=''
+  if(sale){
+    for(const [targetPid,reqQty] of requestedByPid.entries()){
+      const p=book.products.find(x=>x.id===targetPid)
+      const max=stockMap.get(targetPid)?.maxSellable??0
+      if(p?.tracked&&reqQty>max){
+        oversoldPids.add(targetPid)
+        if(!oversoldMessage){
+          oversoldMessage=multiMode
+            ? `库存不足：${itemLabel(p)} 累计数量 ${reqQty} ${p.unit} 超过可售库存 ${max} ${p.unit}`
+            : `库存不足，本单最多可售 ${max} ${p.unit}`
+        }
+      }
+    }
+  }
+  const oversold=oversoldPids.size>0
+  const extra=validFees?(fees.trim()?Math.round(Number(fees.trim())*100):0):NaN
+
+  let amount=NaN
+  let costSum=NaN
+  if(expense){
+    amount=moneyRe.test(price.trim())?Math.round(Number(price.trim())*100):NaN
+  }else{
+    let sumAmt=0, amtOk=true, sumCogs=0, cogsOk=true
+    const sim=new Map<string,{qty:number,value:number}>()
+    for(const l of parsedLines){
+      if(!Number.isSafeInteger(l.lineTotal)) amtOk=false
+      else sumAmt+=l.lineTotal
+      if(!l.okQty){cogsOk=false;continue}
+      if(l.product?.tracked){
+        const info=stockMap.get(l.pid)??{stock:0,value:0,maxSellable:0}
+        let cur=sim.get(l.pid)
+        if(!cur){cur={qty:info.stock,value:info.value};sim.set(l.pid,cur)}
+        if(l.n<=cur.qty){
+          const c=allocatedCost(cur.value,l.n,cur.qty)
+          cur.qty-=l.n
+          cur.value-=c
+          sumCogs+=c
+        }else cogsOk=false
+      }else{
+        if(Number.isSafeInteger(l.costCents)) sumCogs+=l.costCents*l.n
+        else cogsOk=false
+      }
+    }
+    amount=amtOk&&Number.isSafeInteger(sumAmt)?sumAmt:NaN
+    costSum=cogsOk&&Number.isSafeInteger(sumCogs)?sumCogs:NaN
+  }
+
   const paidNum=validPaid?(paidText.trim()?Math.round(Number(paidText.trim())*100):0):NaN
   const unpaidPreview=Number.isSafeInteger(amount)&&Number.isSafeInteger(paidNum)?amount-paidNum:NaN
-  const costSum=!validCount?NaN:product?.tracked?(count<=stock?allocatedCost(value,count,stock):NaN):validCost?(cost.trim()?Math.round(Number(cost.trim())*100):0)*count:NaN
-  const extra=validFees?(fees.trim()?Math.round(Number(fees.trim())*100):0):NaN
   const profit=sale&&!oversold&&Number.isSafeInteger(amount)&&Number.isSafeInteger(costSum)&&Number.isSafeInteger(extra)?amount-costSum-extra:NaN
-  const maxStep=sale&&product?.tracked?Math.max(1,maxSellable):999999
+
+  const mainOtherReq=pid&&product?.tracked?(requestedByPid.get(pid)??0)-(validCount?count:0):0
+  const mainCeiling=sale&&product?.tracked?Math.max(0,maxSellable-mainOtherReq):999999
   const stepQty=(delta:number)=>{
     const cur=Math.max(1,Number.isFinite(count)&&count>0?Math.floor(count):1)
-    const next=Math.max(1,Math.min(maxStep,cur+delta))
+    const next=Math.max(1,Math.min(Math.max(1,mainCeiling),cur+delta))
     setQty(String(next))
   }
+
+  function addExtraLine(){
+    setError('')
+    const hasStockLeft=(p:Product)=>!sale||!p.tracked||(stockMap.get(p.id)?.maxSellable??0)>(requestedByPid.get(p.id)??0)
+    const unused=(p:Product)=>!requestedByPid.has(p.id)&&p.id!==pid&&!extraLines.some(l=>l.pid===p.id)
+    const picked=
+      eligibleAll.find(p=>p.cat===cat&&unused(p)&&hasStockLeft(p))||
+      eligibleAll.find(p=>unused(p)&&hasStockLeft(p))||
+      eligibleAll.find(p=>p.cat===cat&&hasStockLeft(p))||
+      eligibleAll.find(p=>hasStockLeft(p))||
+      eligibleAll.find(p=>p.cat===cat)||
+      eligibleAll[0]
+    const nextCat=picked?.cat??(cat||book.categories[0]?.id||'phone')
+    const nextPid=picked?.id??''
+    setExtraLines(prev=>[...prev,{
+      key:uid(),cat:nextCat,pid:nextPid,qty:'1',
+      price:nextPid?defaultPrice(kind,nextPid):'',
+      cost:nextPid?String(defaultCost(nextPid)/100):'0'
+    }])
+  }
+  function updateExtraLine(key:string,patch:Partial<ExtraLine>){
+    setError('')
+    setExtraLines(prev=>prev.map(l=>l.key===key?{...l,...patch}:l))
+  }
+  function changeExtraCat(key:string,nextCat:string){
+    const nextPid=options(kind,nextCat)[0]?.id??''
+    updateExtraLine(key,{
+      cat:nextCat,pid:nextPid,qty:'1',
+      price:nextPid?defaultPrice(kind,nextPid):'',
+      cost:nextPid?String(defaultCost(nextPid)/100):'0'
+    })
+  }
+  function changeExtraProduct(key:string,nextPid:string){
+    updateExtraLine(key,{
+      pid:nextPid,qty:'1',
+      price:nextPid?defaultPrice(kind,nextPid):'',
+      cost:nextPid?String(defaultCost(nextPid)/100):'0'
+    })
+  }
+  function removeExtraLine(key:string){
+    setError('')
+    setExtraLines(prev=>prev.filter(l=>l.key!==key))
+  }
+
   function save(){
     try{
-      if(!date ||date>localDate())throw Error('请选择有效的业务日期')
+      if(!date || date>localDate())throw Error('请选择有效的业务日期')
+      if(multiMode){
+        if(!product||!product.name.trim()) throw Error('请填写商品 #1 的名称')
+        const feesCents=cents(fees||'0')
+        const built:{cat:string,product:Product,qty:number,price:number,cost:number}[]=[]
+        const rawItems=[
+          {label:'商品 #1',cat,product,qty,price,cost},
+          ...extraLines.map((l,i)=>({
+            label:`商品 #${i+2}`,cat:l.cat,
+            product:book.products.find(p=>p.id===l.pid),
+            qty:l.qty,price:l.price,cost:l.cost
+          }))
+        ]
+        for(const item of rawItems){
+          if(!item.product||!item.product.name.trim()) throw Error(`请选择${item.label}`)
+          if(!/^\d+$/.test(item.qty)||Number(item.qty)<=0) throw Error(`${item.label} 的数量必须为正整数`)
+          const itemQty=Number(item.qty)
+          const itemPrice=cents(item.price)
+          const itemCost=sale&&!item.product.tracked?cents(item.cost||'0'):0
+          built.push({cat:item.cat,product:item.product,qty:itemQty,price:itemPrice,cost:itemCost})
+        }
+        const totals=built.map(b=>b.qty*b.price)
+        const paidAlloc=settled==='credit'
+          ? allocateBatchPaid(totals,cents(paidText.trim()||'0'))
+          : totals.map(()=>undefined)
+        const batchId=uid()
+        const time=nowTime()
+        const entries:Entry[]=built.map((b,i)=>({
+          id:i===0?id:uid(),batchId,kind,date,time,cat:b.cat,product:b.product.id,title:'',
+          qty:b.qty,price:b.price,fees:i===0?feesCents:0,cost:b.cost,
+          party:party.trim(),note:note.trim(),
+          ...(paidAlloc[i]!==undefined?{paid:paidAlloc[i]}:{})
+        }))
+        const newProducts=creating?[tidy({...fresh,price:sale?entries[0].price:cents(refPrice||'0')})]:[]
+        const next=appendBatchEntries(book,entries,newProducts)
+        calculate(next)
+        const stampText=sale?`成交 ${entries.length} 项 ✓`:`入库 ${entries.length} 项 ✓`
+        commit(next,`${kinds[kind]}已记录（共 ${entries.length} 项）`,{burst:{label:stampText,tone:kind}})
+        return
+      }
       if(!expense&&(!product||!product.name.trim())) throw Error('请填写商品或项目名称')
       if(!expense&&!/^\d+$/.test(qty))throw Error('请输入正整数数量')
       const entryQty=expense?1:count
@@ -163,13 +338,16 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
       const entry:Entry={id,kind,date,time:old?.time??nowTime(),cat,product:expense?'':product!.id,
         title:expense?title.trim():'',qty:entryQty,price:entryPrice,fees:expense?0:cents(fees||'0'),
         cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim(),
-        ...(paidValue!==undefined?{paid:paidValue}:{})}
+        ...(paidValue!==undefined?{paid:paidValue}:{}),
+        ...(old?.batchId?{batchId:old.batchId}:{})}
       const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:cents(refPrice||'0')}):undefined)
+      calculate(next)
       const stampText=sale?'成交 ✓':buy?'入库 ✓':'已记 ✓'
       commit(next,old?'单据已更新':kinds[kind]+'已记录',old?undefined:{burst:{label:stampText,tone:kind}})
     }catch(e){setError(failure(e))}
   }
   const previewTone=oversold||(Number.isSafeInteger(profit)&&profit<0)?'warn':Number.isSafeInteger(profit)&&profit>0?'good':'info'
+  const lineCount=1+extraLines.length
   return <Modal title={old?'编辑'+kinds[kind]+'单':initial.prefill?'再记一笔 · '+kinds[kind]:actions[kind]} close={close}>
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
@@ -180,10 +358,10 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             return {id:k,name:<><Icon size={16}/>{kinds[k]}</>}
           })}/>}
         <div className="form-grid">
-          <Field label="项目分类"><Picker label="项目分类" options={expense?[{id:'',name:'公共费用'},...book.categories]:book.categories} value={cat} onChange={c=>choose(kind,c)}/></Field>
+          <Field label={multiMode?'商品 #1 分类':'项目分类'}><Picker label="项目分类" options={expense?[{id:'',name:'公共费用'},...book.categories]:book.categories} value={cat} onChange={c=>choose(kind,c)}/></Field>
           <Field label="业务日期"><input type="date" required max={localDate()} value={date} onChange={e=>setDate(e.target.value)}/></Field>
           {expense?<><TextField label="支出项目" value={title} set={setTitle} placeholder="如 运费、房租、包装费"/><MoneyField label="支出金额" value={price} set={setPrice}/></>:<>
-            <Field label={buy?'入库商品':'商品 / 服务'} wide>
+            <Field label={multiMode?'商品 #1':buy?'入库商品':'商品 / 服务'} wide>
               <Picker label="选择商品" value={pid} onChange={v=>choose(kind,cat,v)}
                 options={[...products.map(p=>({id:p.id,name:itemLabel(p)+(p.tracked?' （现存 '+ledger.byId.get(p.id)!.qty+p.unit+'）':'')})),
                   {id:'',name:buy?'＋ 新增商品':'＋ 新增非库存项目（服务）'}]}/>
@@ -194,17 +372,72 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             </div>}
             {product?.tracked&&pid&&<div className="wide stock-line">
               <span>本单前库存 <b>{stock} {product.unit}</b>{sale&&<>　平均成本 <b>{stock?money(value/stock,true):'—'}</b> / {product.unit}</>}</span>
-              {sale&&maxSellable>1&&count!==maxSellable&&<button type="button" className="quick-fill" onClick={()=>setQty(String(maxSellable))}>全部可售 ({maxSellable})</button>}
+              {sale&&mainCeiling>1&&count!==mainCeiling&&<button type="button" className="quick-fill" onClick={()=>setQty(String(mainCeiling))}>全部可售 ({mainCeiling})</button>}
             </div>}
             <Field label={kinds[kind]+'数量'+(product?.unit?'（'+product.unit+'）':'')}>
               <div className="qty-stepper">
                 <button type="button" className="step-btn" aria-label="减少数量" disabled={!validCount||count<=1} onClick={()=>stepQty(-1)}><Minus size={14}/></button>
                 <input value={qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>setQty(e.target.value)}/>
-                <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&product?.tracked&&count>=maxSellable} onClick={()=>stepQty(1)}><Plus size={14}/></button>
+                <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&product?.tracked&&count>=mainCeiling} onClick={()=>stepQty(1)}><Plus size={14}/></button>
               </div>
             </Field>
             <MoneyField label={sale?'销售单价':'进货单价'} value={price} set={setPrice}/>
             {sale&&!product?.tracked&&<MoneyField label="单位成本" value={cost} set={setCost}/>}
+            {multiMode&&<div className="wide extra-lines">{extraLines.map((line,idx)=>{
+              const parsed=parsedLines[idx+1]
+              const lineProducts=options(kind,line.cat)
+              const lp=parsed?.product
+              const info=stockMap.get(line.pid)??{stock:0,value:0,maxSellable:0}
+              const totalReq=line.pid?(requestedByPid.get(line.pid)??0):0
+              const otherReq=line.pid&&lp?.tracked?totalReq-(parsed?.okQty?parsed.n:0):0
+              const ceiling=sale&&lp?.tracked?Math.max(0,info.maxSellable-otherReq):999999
+              const lineOversold=sale&&!!lp?.tracked&&oversoldPids.has(line.pid)
+              const remAfter=info.maxSellable-totalReq
+              const stepLine=(delta:number)=>{
+                const cur=Math.max(1,Number.isFinite(parsed?.n)&&parsed.n>0?Math.floor(parsed.n):1)
+                const next=Math.max(1,Math.min(Math.max(1,ceiling),cur+delta))
+                updateExtraLine(line.key,{qty:String(next)})
+              }
+              return <div key={line.key} className={'line-card'+(lineOversold?' is-oversold':'')}>
+                <div className="line-card-head">
+                  <span className="line-no">商品 #{idx+2}</span>
+                  <span className="line-sub">
+                    {lp?.tracked&&(sale
+                      ? (remAfter<0
+                        ? <span className="negative">超卖 {-remAfter} {lp.unit}（可售 {info.maxSellable}）</span>
+                        : <span>售出后剩 <b>{remAfter} {lp.unit}</b></span>)
+                      : <span>入库后 <b>{info.stock+totalReq} {lp.unit}</b></span>)}
+                    <span>小计 <b>{parsed&&Number.isSafeInteger(parsed.lineTotal)?money(parsed.lineTotal,true):'—'}</b></span>
+                  </span>
+                  <button type="button" className="icon-btn line-del" aria-label={`删除商品 #${idx+2}`} title="移除此商品行" onClick={()=>removeExtraLine(line.key)}><X size={15}/></button>
+                </div>
+                <div className="form-grid line-card-grid">
+                  <Field label="项目分类">
+                    <Picker label={`商品 #${idx+2} 分类`} options={book.categories} value={line.cat} onChange={c=>changeExtraCat(line.key,c)}/>
+                  </Field>
+                  <Field label={buy?'入库商品':'商品 / 服务'}>
+                    <Picker label={`选择商品 #${idx+2}`} value={line.pid} onChange={v=>changeExtraProduct(line.key,v)}
+                      options={lineProducts.length
+                        ? lineProducts.map(p=>({id:p.id,name:itemLabel(p)+(p.tracked?' （现存 '+(stockMap.get(p.id)?.stock??0)+p.unit+'）':'')}))
+                        : [{id:'',name:'该分类暂无可选商品'}]}/>
+                  </Field>
+                  <Field label={'数量'+(lp?.unit?'（'+lp.unit+'）':'')}>
+                    <div className="qty-stepper">
+                      <button type="button" className="step-btn" aria-label="减少数量" disabled={!parsed?.okQty||parsed.n<=1} onClick={()=>stepLine(-1)}><Minus size={14}/></button>
+                      <input value={line.qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>updateExtraLine(line.key,{qty:e.target.value})}/>
+                      <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&lp?.tracked&&parsed.n>=ceiling} onClick={()=>stepLine(1)}><Plus size={14}/></button>
+                    </div>
+                  </Field>
+                  <MoneyField label={sale?'销售单价':'进货单价'} value={line.price} set={v=>updateExtraLine(line.key,{price:v})}/>
+                  {sale&&lp&&!lp.tracked&&<MoneyField label="单位成本" value={line.cost} set={v=>updateExtraLine(line.key,{cost:v})} wide/>}
+                </div>
+              </div>
+            })}</div>}
+            {allowMulti&&<button type="button" className="add-line-btn wide" disabled={!eligibleAll.length}
+              title={eligibleAll.length?'在同一笔单据中追加多个商品':'请先新增或入库至少一个商品'}
+              onClick={addExtraLine}>
+              <Plus size={15}/>添加商品行（一单多品）
+            </button>}
             <MoneyField label="额外开支（整单）" value={fees} set={setFees}/>
           </>}
           <div className="field">
@@ -217,7 +450,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
         </div>
         <div className="settle-panel">
           <div className="settle-head">
-            <span>结算状态</span>
+            <span>结算状态{multiMode?'（整单）':''}</span>
             <Segmented value={settled} onChange={v=>{setSettled(v);if(v==='credit'&&!paidText.trim())setPaidText('0');setError('')}} label="结算状态" options={[
               {id:'settled',name:'已结清'},
               {id:'credit',name:sale?'待收款':'待付款'}
@@ -234,8 +467,13 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             </div>
           </div>}
         </div>
-        {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isSafeInteger(amount)?money(amount,true):'—'}</b></span>
-          {sale?<span>预计利润 <b className={Number.isSafeInteger(profit)?profit<0?'negative':'good':undefined}>{Number.isSafeInteger(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{validCount?`${stock+count} ${product?.unit||''}`:'—'}</b></span>}
+        {!expense&&<div className="preview" data-tone={previewTone}>
+          <span>{sale?'销售金额':'进货金额'}{multiMode?`（共 ${lineCount} 项）`:''} <b>{Number.isSafeInteger(amount)?money(amount,true):'—'}</b></span>
+          {sale
+            ? <span>预计利润 <b className={Number.isSafeInteger(profit)?profit<0?'negative':'good':undefined}>{Number.isSafeInteger(profit)?money(profit,true):'—'}</b></span>
+            : multiMode
+              ? <span>共入库 <b>{parsedLines.every(l=>l.okQty)?`${parsedLines.reduce((s,l)=>s+l.n,0)} 件`:'—'}</b></span>
+              : <span>入库后 <b>{validCount?`${stock+count} ${product?.unit||''}`:'—'}</b></span>}
           {sale&&Number.isSafeInteger(profit)&&amount>0&&<div className="profit-meter">
             <div className="meter-track" aria-hidden="true">
               <i style={{flexGrow:costSum}}/><i style={{flexGrow:extra}}/><i style={{flexGrow:Math.max(0,profit)}}/>
@@ -246,9 +484,9 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             </div>
           </div>}
         </div>}
-        <ErrorText error={oversold?'库存不足，本单最多可售 '+maxSellable+' '+product?.unit:error}/>
+        <ErrorText error={oversold?oversoldMessage:error}/>
       </div>
-      <Footer close={close} disabled={!!oversold} text={old?'保存修改':buy?'确认入库':sale?'确认销售':'保存支出'}/>
+      <Footer close={close} disabled={!!oversold} text={old?'保存修改':multiMode?(sale?`确认销售（${lineCount} 项）`:`确认入库（${lineCount} 项）`):buy?'确认入库':sale?'确认销售':'保存支出'}/>
     </form>
   </Modal>
 }
@@ -308,12 +546,35 @@ export function CategoryForm({book,commit,close,category}:{category?:Category}&P
   </Modal>
 }
 
-export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()=>void,duplicate:()=>void}&Props){
+export function Detail({book,commit,close,row:r,allRows,onSelectRow,edit,duplicate}:{
+  row:Row, allRows?:Row[], onSelectRow?:(row:Row)=>void, edit:()=>void, duplicate:()=>void
+}&Props){
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
   const [copied,setCopied]=useState(false)
+  const [copiedReceipt,setCopiedReceipt]=useState(false)
   const [payText,setPayText]=useState('')
+  const copyTimers=useRef<{no:number,receipt:number}>({no:0,receipt:0})
+  useEffect(()=>{
+    clearTimeout(copyTimers.current.no)
+    clearTimeout(copyTimers.current.receipt)
+    setConfirm(false)
+    setError('')
+    setPayText('')
+    setCopied(false)
+    setCopiedReceipt(false)
+    return ()=>{
+      clearTimeout(copyTimers.current.no)
+      clearTimeout(copyTimers.current.receipt)
+    }
+  },[r.id])
   const sale=r.kind==='sale',expense=r.kind==='expense'
+  const group=useMemo(()=>batchRows(allRows??[r],r),[allRows,r])
+  const isBatch=group.length>1
+  const totals=useMemo(()=>batchSummary(group),[group])
+  const receiptDoc=batchDocNo(group)
+  const groupParty=group.map(x=>x.party.trim()).find(Boolean)||''
+  const groupNotes=[...new Set(group.map(x=>x.note.trim()).filter(Boolean))]
   const paidAmount=r.paid===undefined?r.total:r.paid
   const settleText=r.unpaid>0
     ? `${sale?'待收':'待付'} ${money(r.unpaid,true)}（${sale?'已收':'已付'} ${money(paidAmount,true)}）`
@@ -322,9 +583,40 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
   async function copyNo(){
     try{
       await navigator.clipboard.writeText(no)
+      clearTimeout(copyTimers.current.no)
       setCopied(true)
-      setTimeout(()=>setCopied(false),1800)
+      copyTimers.current.no=window.setTimeout(()=>setCopied(false),1800)
     }catch{/* 无剪贴板权限时忽略 */}
+  }
+  async function copyReceipt(){
+    setError('')
+    try{
+      if(!navigator.clipboard?.writeText)throw Error('clipboard unavailable')
+      await navigator.clipboard.writeText(formatReceiptText(book,group))
+      clearTimeout(copyTimers.current.receipt)
+      setCopiedReceipt(true)
+      copyTimers.current.receipt=window.setTimeout(()=>setCopiedReceipt(false),1800)
+    }catch{
+      setCopiedReceipt(false)
+      setError('当前浏览器不支持自动复制，请使用「打印小票」或检查剪贴板权限')
+    }
+  }
+  function printReceipt(){
+    setError('')
+    window.print()
+  }
+  function settleAllBatch(){
+    setError('')
+    try{
+      const ids=new Set(group.filter(x=>x.unpaid>0).map(x=>x.id))
+      if(!ids.size)return
+      const entries=book.entries.map(e=>{
+        if(!ids.has(e.id))return e
+        const {paid:_old,...rest}=e
+        return rest
+      })
+      commit({...book,entries},`合单 ${group.length} 项已全部结清`)
+    }catch(e){setError(failure(e))}
   }
   function applyPayment(addCents:number){
     setError('')
@@ -363,11 +655,50 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
         <Item p={r.item} name={r.title}/>
         <div className="detail-meta">
           <span className={'badge '+r.kind}>{kinds[r.kind]}</span>
+          {isBatch&&<span className="batch-pill"><Layers size={12}/>合单 · {group.length} 项</span>}
           <button type="button" className={'doc-chip'+(copied?' copied':'')} onClick={copyNo} title="点击复制单据编号">
             <span>{no}</span>{copied?<Check size={13}/>:<Copy size={13}/>}
           </button>
         </div>
       </div>
+      <div className="detail-tools">
+        <button type="button" className={'btn detail-tool'+(copiedReceipt?' copied':'')} onClick={copyReceipt}>
+          {copiedReceipt?<><Check size={15}/>已复制</>:<><Copy size={15}/>复制清单</>}
+        </button>
+        <button type="button" className="btn detail-tool" onClick={printReceipt}>
+          <Printer size={15}/>打印小票
+        </button>
+      </div>
+      {isBatch&&<div className="batch-manifest">
+        <div className="batch-manifest-head">
+          <span><Layers size={14}/>合单清单 · {receiptDoc}</span>
+          <strong>整单 {money(totals.total,true)}</strong>
+        </div>
+        <div className="batch-list">{group.map((item,i)=><button key={item.id} type="button"
+          className={'batch-item'+(item.id===r.id?' current':'')}
+          aria-current={item.id===r.id?'true':undefined}
+          onClick={()=>{if(item.id!==r.id)onSelectRow?.(item)}}>
+          <span className="batch-idx">{i+1}</span>
+          <span className="batch-name">
+            <b>{item.item?itemLabel(item.item):item.title}</b>
+            <small>{item.qty}{item.item?.unit||''} × {money(item.price,true)}</small>
+          </span>
+          <span className="batch-right">
+            <b>{money(item.total,true)}</b>
+            {item.unpaid>0&&<em className="warn">欠 {money(item.unpaid)}</em>}
+          </span>
+        </button>)}</div>
+        <div className="batch-foot">
+          <div className="batch-foot-stats">
+            {sale&&<span>整单利润 <b className={totals.profit<0?'negative':'good'}>{money(totals.profit,true)}</b></span>}
+            {totals.fees>0&&<span>额外开支 <b>{money(totals.fees,true)}</b></span>}
+            {totals.unpaid>0&&<span>整单{sale?'待收':'待付'} <b className="warn">{money(totals.unpaid,true)}</b></span>}
+          </div>
+          {totals.unpaid>0&&<button type="button" className="btn primary batch-settle-btn" onClick={settleAllBatch}>
+            <Check size={14}/>整单结清
+          </button>}
+        </div>
+      </div>}
       <dl className="detail">{pairs.map(([k,v])=><div key={k}><dt>{k}</dt><dd className={k==='结算状态'?(r.unpaid>0?'warn':'good'):undefined}>{v}</dd></div>)}</dl>
       <div className="preview" data-tone={r.profit<0?'warn':r.profit>0?'good':'info'}>
         <span>{sale?'本单利润':'对利润的影响'}</span>
@@ -407,5 +738,41 @@ export function Detail({book,commit,close,row:r,edit,duplicate}:{row:Row,edit:()
         <button className="btn" onClick={duplicate} title="复制此单据信息快速再记一笔"><CopyPlus size={15}/>再记一笔</button>
         <button className="btn primary" onClick={edit}><Pencil size={15}/>编辑</button></>}
     </div>
+    {typeof document!=='undefined'&&createPortal(<section className="print-receipt">
+      <div className="pr-head">
+        <h1>盈记进销存</h1>
+        <p>{sale?'销售清单':r.kind==='buy'?'进货单':'支出凭单'}</p>
+      </div>
+      <div className="pr-meta">
+        <div><span>单号</span><b>{receiptDoc}</b></div>
+        <div><span>时间</span><b>{group[0].date} {group[0].time}</b></div>
+        {groupParty&&<div><span>{expense?'收款方':sale?'客户':'供应商'}</span><b>{groupParty}</b></div>}
+      </div>
+      <table className="pr-table">
+        <thead><tr>
+          <th>{expense?'支出项目':'商品 / 项目'}</th>
+          {expense?<th>分类</th>:<>
+            <th className="num">数量</th>
+            <th className="num">单价</th>
+          </>}
+          <th className="num">金额</th>
+        </tr></thead>
+        <tbody>{group.map((item,i)=><tr key={item.id}>
+          <td>{i+1}. {item.item?itemLabel(item.item):item.title}</td>
+          {expense?<td>{catName(book,item.cat)}</td>:<>
+            <td className="num">{item.qty}{item.item?.unit||''}</td>
+            <td className="num">{money(item.price,true)}</td>
+          </>}
+          <td className="num">{money(item.total,true)}</td>
+        </tr>)}</tbody>
+      </table>
+      <div className="pr-totals">
+        {totals.fees>0&&<div><span>额外开支</span><b>{money(totals.fees,true)}</b></div>}
+        <div className="pr-grand"><span>单据总额{isBatch?`（共 ${totals.count} 项）`:''}</span><b>{money(totals.total,true)}</b></div>
+        <div><span>结算状态</span><b>{totals.unpaid<=0?'已结清':`已结 ${money(totals.paid,true)} / ${sale?'待收':'待付'} ${money(totals.unpaid,true)}`}</b></div>
+        {groupNotes.length>0&&<div className="pr-note"><span>备注</span><b>{groupNotes.join('；')}</b></div>}
+      </div>
+      <div className="pr-foot">盈记进销存 · 离线本地手账</div>
+    </section>,document.body)}
   </Modal>
 }

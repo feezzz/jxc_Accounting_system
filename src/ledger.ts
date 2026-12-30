@@ -7,7 +7,7 @@ export type Product = {
 export type Entry = {
   id:string, kind:Kind, date:string, time:string, product:string, cat:string,
   title:string, qty:number, price:number, cost:number, fees:number, party:string, note:string,
-  paid?:number
+  paid?:number, batchId?:string
 }
 export type Book = {version:1, categories:Category[], products:Product[], entries:Entry[]}
 export type Row = Entry & {item?:Product, total:number, cogs:number, profit:number, balance:number, value:number, unpaid:number}
@@ -64,7 +64,7 @@ export const itemLabel = (p:Product) => [p.name,details(p)].filter(Boolean).join
 export const catName = (book:Book,id:string) => book.categories.find(c=>c.id===id)?.name || '公共费用'
 export const low = (s:Stock) => s.item.tracked && s.qty<=s.item.warning
 export const docNo = (r:Entry) => ({sale:'XS',buy:'JH',expense:'FY'}[r.kind])+r.date.replaceAll('-','').slice(2)+'-'+r.id.slice(-6).toUpperCase()
-export const searchKey = (r:Row) => [r.item && itemLabel(r.item),r.title,r.party,r.note,docNo(r)].join(' ').toLowerCase()
+export const searchKey = (r:Row) => [r.item && itemLabel(r.item),r.title,r.party,r.note,docNo(r),r.batchId?'ZH-'+r.batchId.slice(0,6).toUpperCase():'',r.batchId||''].join(' ').toLowerCase()
 export const failure = (e:unknown) => e instanceof Error ? e.message : '操作失败，请检查输入'
 export function cents(s:string){
   if(!/^\d+(\.\d{1,2})?$/.test(s.trim())) throw Error('金额应为非负数，最多保留两位小数')
@@ -108,6 +108,7 @@ export function calculate(book:Book, today=localDate()):Ledger {
   const ids=new Set<string>()
   const rows:Row[] = [...book.entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{
     if(!checkId(e.id)||ids.has(e.id)||!validDay(e.date)||e.date>today||!/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)||![e.title,e.note,e.party,e.cat,e.product].every(checkText)) throw Error('单据编号、日期或内容无效')
+    if(e.batchId!==undefined && !checkId(e.batchId)) throw Error('组合单号无效')
     ids.add(e.id)
     if(!validQty(e.qty)||![e.price,e.fees,e.cost].every(validAmount)) throw Error('数量必须为正整数，请检查价格和费用')
     const s=byId.get(e.product)
@@ -209,5 +210,97 @@ export function replaceEntry(book:Book,entry:Entry,item?:Product):Book{
   const exists=book.entries.some(r=>r.id===entry.id)
   return {...book, products:item?[...book.products,item]:book.products,
     entries:exists?book.entries.map(r=>r.id===entry.id?entry:r):[...book.entries,entry]}
+}
+
+export function appendBatchEntries(book:Book, entries:Entry[], newProducts:Product[]=[]):Book{
+  return {
+    ...book,
+    products:newProducts.length?[...book.products,...newProducts]:book.products,
+    entries:[...book.entries,...entries]
+  }
+}
+
+export function batchRows(rows:Row[], row:Row):Row[]{
+  if(!row.batchId)return [row]
+  const group=rows.filter(r=>r.batchId===row.batchId)
+  return group.length?group:[row]
+}
+
+export function batchSummary(group:Row[]){
+  let total=0, cogs=0, fees=0, profit=0, paid=0, unpaid=0, qty=0
+  for(const r of group){
+    total+=r.total
+    cogs+=r.cogs
+    fees+=r.fees
+    profit+=r.profit
+    paid+=r.paid===undefined?r.total:r.paid
+    unpaid+=r.unpaid
+    qty+=r.qty
+  }
+  return {total,cogs,fees,profit,paid,unpaid,qty,count:group.length}
+}
+
+export function allocateBatchPaid(totals:number[], paidCents:number):(number|undefined)[]{
+  let grand=0
+  for(const t of totals){
+    if(!validAmount(t)) throw Error('单据金额无效')
+    grand+=t
+    if(!Number.isSafeInteger(grand)) throw Error('单据总额超出范围')
+  }
+  if(!Number.isSafeInteger(paidCents)||paidCents<0) throw Error('已结金额必须为非负整数')
+  if(paidCents>grand) throw Error('已结金额不能大于单据总额')
+  if(paidCents===grand) return totals.map(()=>undefined)
+  let rem=paidCents
+  return totals.map(t=>{
+    if(rem>=t){
+      rem-=t
+      return undefined
+    }
+    const take=rem
+    rem=0
+    return take
+  })
+}
+
+export function batchDocNo(group:Row[]):string{
+  const first=group[0]
+  if(!first)return ''
+  if(group.length>1 && first.batchId) return 'ZH-'+first.batchId.slice(0,6).toUpperCase()
+  return docNo(first)
+}
+
+const receiptTitles:Record<Kind,string>={sale:'销售清单',buy:'进货单',expense:'支出凭单'}
+const partyLabels:Record<Kind,string>={sale:'客户',buy:'供应商',expense:'收款方'}
+
+export function formatReceiptText(book:Book, group:Row[]):string{
+  const first=group[0]
+  if(!first)return ''
+  const kind=first.kind
+  const sum=batchSummary(group)
+  const party=group.map(r=>r.party.trim()).find(Boolean)||''
+  const notes=[...new Set(group.map(r=>r.note.trim()).filter(Boolean))]
+  const lines=[
+    `【盈记进销存 · ${receiptTitles[kind]}】`,
+    `单号：${batchDocNo(group)}`,
+    `日期：${first.date} ${first.time}`,
+    ...(party?[`${partyLabels[kind]}：${party}`]:[]),
+    '----------------',
+    ...group.map((r,i)=>{
+      if(r.kind==='expense'){
+        return `${i+1}. ${r.title}（${catName(book,r.cat)}） = ${money(r.total,true)}`
+      }
+      const name=r.item?itemLabel(r.item):r.title
+      const unit=r.item?.unit||''
+      return `${i+1}. ${name} × ${r.qty}${unit} @ ${money(r.price,true)} = ${money(r.total,true)}`
+    }),
+    '----------------',
+    `单据总额：${money(sum.total,true)}${group.length>1?`（共 ${sum.count} 项）`:''}`,
+    ...(sum.fees>0?[`额外开支：${money(sum.fees,true)}`]:[]),
+    sum.unpaid<=0
+      ? '结算状态：已结清'
+      : `结算状态：已结 ${money(sum.paid,true)} / ${kind==='sale'?'待收':'待付'} ${money(sum.unpaid,true)}`,
+    ...(notes.length?[`备注：${notes.join('；')}`]:[])
+  ]
+  return lines.join('\n')
 }
 

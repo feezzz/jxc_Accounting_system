@@ -98,6 +98,7 @@ const headerAliases: Record<string, string[]> = {
   cogs: ['已售成本'],
   fees: ['额外开支','随单费用','额外费用'],
   paid: ['已结金额','已收金额','已付金额'],
+  batchId: ['组合单号','合单号'],
   party: ['往来方','客户/供应商','客户','供应商','收款方'],
   note: ['备注','说明']
 }
@@ -465,6 +466,12 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       }
     }
 
+    const batchId = get('batchId').replace(/^'/, '').trim().slice(0, 40).trim()
+    if(batchId && !/^[a-zA-Z0-9_-]{1,40}$/.test(batchId)){
+      errors.push({row: excelRow, message: `组合单号「${batchId}」格式无效，仅支持字母、数字、下划线和短横线`})
+      continue
+    }
+
     const party = get('party').slice(0, 60)
     const note = get('note').slice(0, 250)
     const parsedTime = normalizeTime(get('time'))
@@ -484,7 +491,8 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       fees: kind === 'expense' ? 0 : feesCents,
       party,
       note,
-      ...(paidCents !== undefined ? {paid: paidCents} : {})
+      ...(paidCents !== undefined ? {paid: paidCents} : {}),
+      ...(batchId ? {batchId} : {})
     }
     parsedItems.push({entry, sortTime})
     preview.push({

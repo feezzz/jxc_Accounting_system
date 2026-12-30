@@ -101,7 +101,7 @@ export function Transactions({book,rows,open,show,kind,recent=false,more,onImpor
             const profit=costOnly?-r.fees:r.profit
             return <tr key={r.id} tabIndex={0} onClick={()=>open(r)}
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(r)}}}>
-              <td><Item p={r.item} name={r.title} sub={costOnly?'额外开支':r.kind==='expense'?r.note||r.party:undefined}/></td>
+              <td><div className="item-wrap"><Item p={r.item} name={r.title} sub={costOnly?'额外开支':r.kind==='expense'?r.note||r.party:undefined}/>{r.batchId&&<span className="batch-tag" title="一单多品合单">合单</span>}</div></td>
               {!sales&&<td><span className={'badge '+r.kind}>{kinds[r.kind]}</span></td>}
               <td className="desktop"><CategoryText c={book.categories.find(c=>c.id===r.cat)}/></td>
               <td className="desktop">{r.kind==='expense'?'—':r.qty+' '+r.item?.unit}</td>

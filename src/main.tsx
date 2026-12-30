@@ -441,7 +441,8 @@ function App(){
     </div>
     {modal?.type==='entry'&&<EntryForm {...shared} initial={modal}/>}
     {modal?.type==='item'&&<ProductForm {...shared} stock={modal.stock} cat={cat||filter||undefined}/>}
-    {modal?.type==='detail'&&<Detail {...shared} row={modal.row}
+    {modal?.type==='detail'&&<Detail {...shared} row={modal.row} allRows={ledger.rows}
+      onSelectRow={row=>dialog({type:'detail',row})}
       edit={()=>dialog({type:'entry',existing:modal.row,kind:modal.row.kind})}
       duplicate={()=>dialog({type:'entry',prefill:modal.row,kind:modal.row.kind})}/>}
     {modal?.type==='cat'&&<CategoryForm {...shared} category={modal.category}/>}
