@@ -123,7 +123,7 @@ export function calculate(book:Book, today=localDate()):Ledger {
         s.qty+=e.qty
         s.value+=total
         value+=total
-        s.lastBuy=e.price
+        if(e.price>0) s.lastBuy=e.price
       }else{
         if(s.item.tracked){
           if(s.qty<e.qty) throw Error(itemLabel(s.item)+' 在 '+e.date+' 仅有 '+s.qty+s.item.unit+' 可售，请检查进货或后续销售记录')
@@ -133,12 +133,12 @@ export function calculate(book:Book, today=localDate()):Ledger {
           s.value-=cogs
           value-=cogs
         }else cogs=e.cost*e.qty
-        s.lastPrice=e.price
+        if(e.price>0) s.lastPrice=e.price
       }
     }else throw Error('单据和商品分类不匹配')
     turnover+=total+e.fees+cogs
     if(!Number.isSafeInteger(turnover)) throw Error('账本金额超出精确计算范围')
-    const profit=e.kind==='sale'?total-cogs-e.fees:e.kind==='expense'?-total:-e.fees
+    const profit=e.kind==='sale'?total-cogs-e.fees:e.kind==='expense'?-total:e.fees?-e.fees:0
     const unpaid=e.paid===undefined?0:Math.max(0,total-e.paid)
     return {...e,item:s?.item,total,cogs,profit,balance:s?.qty??0,value,unpaid}
   })
@@ -302,5 +302,54 @@ export function formatReceiptText(book:Book, group:Row[]):string{
     ...(notes.length?[`备注：${notes.join('；')}`]:[])
   ]
   return lines.join('\n')
+}
+
+export type StockAdjustment = {
+  book:Book, entry:Entry, row:Row, delta:number, unitCost:number, profitImpact:number
+}
+
+export function buildStockAdjustment(
+  book:Book, productId:string, actualQty:number, date:string,
+  note='', time=nowTime(), today=localDate()
+):StockAdjustment{
+  const fullLedger=calculate(book,today)
+  const fullStock=fullLedger.byId.get(productId)
+  if(!fullStock) throw Error('商品不存在')
+  const item=fullStock.item
+  if(!item.tracked) throw Error('服务项目不跟踪库存，无需盘点校准')
+  if(!Number.isInteger(actualQty)||actualQty<0||actualQty>999999) throw Error('实盘数量必须为 0 至 999999 的整数')
+  if(!validDay(date)||date>today) throw Error('盘点日期无效，不能晚于今天')
+  const stockAtDate=date<today
+    ? calculate({...book,entries:book.entries.filter(e=>e.date<=date)},today).byId.get(productId)
+    : fullStock
+  const currentQty=stockAtDate?.qty??0
+  const currentValue=stockAtDate?.value??0
+  const fallbackCost=fullStock.lastBuy||item.price||0
+  const delta=actualQty-currentQty
+  if(delta===0) throw Error('实盘数量与账面库存一致，无需校准')
+  const cleanNote=note.trim()
+  const entry:Entry=delta>0
+    ? {
+        id:uid(), kind:'buy', date, time, cat:item.cat, product:item.id, title:'',
+        qty:delta, price:currentQty>0?Math.round(currentValue/currentQty):fallbackCost,
+        fees:0, cost:0, party:'库存盘点',
+        note:(cleanNote?`[盘点盘盈] ${cleanNote}`:'[盘点盘盈] 实盘校准入库').slice(0,250)
+      }
+    : {
+        id:uid(), kind:'sale', date, time, cat:item.cat, product:item.id, title:'',
+        qty:-delta, price:0, fees:0, cost:0, party:'库存盘点',
+        note:(cleanNote?`[盘点损耗] ${cleanNote}`:'[盘点损耗] 实盘损耗出库').slice(0,250)
+      }
+  const nextBook:Book={...book,entries:[...book.entries,entry]}
+  const nextLedger=calculate(nextBook,today)
+  const row=nextLedger.rows.find(r=>r.id===entry.id)!
+  return {
+    book:nextBook,
+    entry,
+    row,
+    delta,
+    unitCost:delta>0?entry.price:Math.round(row.cogs/row.qty),
+    profitImpact:row.profit
+  }
 }
 

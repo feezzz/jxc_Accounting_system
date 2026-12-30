@@ -335,3 +335,64 @@ test('支持 Excel 带秒日期/时间（自动提取日期中的时间）及确
   assert.equal(summary(ledger.rows).profit, 120000)
   assert.throws(() => calculate(res.book, '2099-06-14'), /单据编号、日期或内容无效/)
 })
+
+test('formatRowsCsv(feesOnly=true) 导出的费用支出表（正序与倒序）可直接再导入并保留独立支出与额外开支来源', () => {
+  const today = '2026-12-29'
+  const book = emptyBook()
+  book.products.push(
+    {id: 'p1', cat: 'phone', name: 'iPhone 16 Pro', spec: '256GB', color: '原色', unit: '台', tracked: true, warning: 2, price: 800000},
+    {id: 'p2', cat: 'wine', name: '飞天茅台 53°', spec: '500ml', color: '酱香型', unit: '瓶', tracked: true, warning: 3, price: 249900}
+  )
+  book.entries = [
+    {id: 'b1', kind: 'buy', date: '2026-12-01', time: '09:00', cat: 'phone', product: 'p1', title: '', qty: 3, price: 668000, cost: 0, fees: 0, party: '明远数码', note: '无费用进货'},
+    {id: 'b2', kind: 'buy', date: '2026-12-01', time: '09:15', cat: 'wine', product: 'p2', title: '', qty: 5, price: 197000, cost: 0, fees: 6000, party: '恒通酒业', note: '含搬运费'},
+    {id: 's1', kind: 'sale', date: '2026-12-02', time: '14:30', cat: 'phone', product: 'p1', title: '', qty: 1, price: 799900, cost: 0, fees: 5000, party: '张先生', note: '顺丰保价'},
+    {id: 'e1', kind: 'expense', date: '2026-12-03', time: '10:00', cat: '', product: '', title: '店铺月租', qty: 1, price: 200000, cost: 0, fees: 0, party: '物业公司', note: '12月房租'},
+    {id: 'e2', kind: 'expense', date: '2026-12-04', time: '16:20', cat: 'phone', product: '', title: '柜台展示架', qty: 1, price: 15000, cost: 0, fees: 0, party: '陈列商', note: '手机展柜'}
+  ]
+
+  const origLedger = calculate(book, today)
+  const feeRows = origLedger.rows.filter(r => r.kind === 'expense' || r.fees > 0)
+  const expectedTotalFees = summary(origLedger.rows).fees
+  assert.equal(expectedTotalFees, 226000)
+
+  for(const exportedRows of [feeRows, [...feeRows].reverse()]){
+    const csv = formatRowsCsv(book, exportedRows, true)
+    const imported = parseCsvImport(csv, emptyBook(), 'replace', today)
+    assert.equal(imported.ok, true, JSON.stringify(imported.errors))
+    const reLedger = calculate(imported.book, today)
+    assert.equal(reLedger.rows.length, 4)
+    assert.equal(summary(reLedger.rows).fees, expectedTotalFees)
+    assert.equal(summary(reLedger.rows).profit, -expectedTotalFees)
+
+    assert.deepEqual(
+      reLedger.rows.map(r => ({
+        kind: r.kind, date: r.date, time: r.time, cat: r.cat,
+        title: r.title, total: r.total, party: r.party, note: r.note
+      })),
+      [
+        {kind: 'expense', date: '2026-12-01', time: '09:15', cat: 'wine', title: '飞天茅台 53°（进货额外开支）', total: 6000, party: '恒通酒业', note: '含搬运费'},
+        {kind: 'expense', date: '2026-12-02', time: '14:30', cat: 'phone', title: 'iPhone 16 Pro（销售额外开支）', total: 5000, party: '张先生', note: '顺丰保价'},
+        {kind: 'expense', date: '2026-12-03', time: '10:00', cat: '', title: '店铺月租', total: 200000, party: '物业公司', note: '12月房租'},
+        {kind: 'expense', date: '2026-12-04', time: '16:20', cat: 'phone', title: '柜台展示架', total: 15000, party: '陈列商', note: '手机展柜'}
+      ]
+    )
+
+    // 二次导出再导入不重复追加来源后缀
+    const secondCsv = formatRowsCsv(imported.book, reLedger.rows, true)
+    const secondImport = parseCsvImport(secondCsv, emptyBook(), 'replace', today)
+    assert.equal(secondImport.ok, true, JSON.stringify(secondImport.errors))
+    const secondLedger = calculate(secondImport.book, today)
+    assert.deepEqual(secondLedger.rows.map(r => r.title), reLedger.rows.map(r => r.title))
+    assert.equal(summary(secondLedger.rows).fees, expectedTotalFees)
+  }
+
+  // 项目名已包含来源标签时不重复拼接
+  const alreadyTaggedCsv = [
+    '单据编号,日期,时间,来源,分类,项目或型号,费用金额,往来方,备注',
+    'XS261202-000001,2026-12-02,14:30,销售额外开支,手机,iPhone 16 Pro（销售额外开支）,50,张先生,顺丰'
+  ].join('\n')
+  const taggedRes = parseCsvImport(alreadyTaggedCsv, emptyBook(), 'replace', today)
+  assert.equal(taggedRes.ok, true, JSON.stringify(taggedRes.errors))
+  assert.equal(taggedRes.book.entries[0].title, 'iPhone 16 Pro（销售额外开支）')
+})

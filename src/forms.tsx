@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {Check, Trash2, Pencil, PackageOpen, ShoppingCart, Wallet, Minus, Plus, Copy, CopyPlus, Printer, X, Layers} from 'lucide-react'
-import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,appendBatchEntries,allocateBatchPaid,batchRows,batchSummary,batchDocNo,formatReceiptText,kinds,colors,allocatedCost} from './ledger'
+import {type Book,type Entry,type Kind,type Product,type Category,type Row,type Stock,catName,localDate,nowTime,uid,cents,money,docNo,failure,itemLabel,calculate,replaceEntry,appendBatchEntries,allocateBatchPaid,batchRows,batchSummary,batchDocNo,formatReceiptText,buildStockAdjustment,kinds,colors,allocatedCost} from './ledger'
 import {Modal,Picker,Item,accent,Segmented,useModalClose} from './ui'
 import type {BurstEvent} from './themes'
 
@@ -516,6 +516,103 @@ export function ProductForm({book,commit,close,stock,cat}:{stock?:Stock,cat?:str
         </div><ErrorText error={error}/>
       </div>
       <Footer close={close} text="保存">{stock&&!used&&<button type="button" className="btn danger" onClick={()=>ask?save(true):setAsk(true)}>{ask?'确认删除':'删除商品'}</button>}</Footer>
+    </form>
+  </Modal>
+}
+
+export function StockAdjustDialog({book,commit,close,stock}:{stock:Stock}&Props){
+  const p=stock.item
+  const today=localDate()
+  const [date,setDate]=useState(today)
+  const [qtyText,setQtyText]=useState(String(stock.qty))
+  const [edited,setEdited]=useState(false)
+  const [note,setNote]=useState('')
+  const [error,setError]=useState('')
+
+  const stockOn=(day:string)=>{
+    if(!day||day>=today)return stock
+    try{
+      return calculate({...book,entries:book.entries.filter(e=>e.date<=day)},today).byId.get(p.id)
+    }catch{
+      return stock
+    }
+  }
+  const stockAtDate=useMemo(()=>stockOn(date),[book,date,p.id,stock,today])
+
+  const bookQty=stockAtDate?.qty??0
+  const bookValue=stockAtDate?.value??0
+  const fallbackCost=stock.lastBuy||p.price||0
+  const avgCost=bookQty>0?Math.round(bookValue/bookQty):fallbackCost
+
+  const trimmed=qtyText.trim()
+  const validInput=/^\d+$/.test(trimmed)&&Number(trimmed)<=999999
+  const parsedQty=validInput?Number(trimmed):NaN
+  const delta=validInput?parsedQty-bookQty:NaN
+  const lossCost=validInput&&delta<0?allocatedCost(bookValue,-delta,bookQty):0
+  const previewTone=!validInput||delta===0?'info':delta>0?'good':'warn'
+
+  function handleDate(nextDate:string){
+    setDate(nextDate)
+    setError('')
+    if(!edited)setQtyText(String(stockOn(nextDate)?.qty??0))
+  }
+
+  function step(d:number){
+    const cur=validInput?parsedQty:bookQty
+    const next=Math.max(0,Math.min(999999,cur+d))
+    setQtyText(String(next))
+    setEdited(true)
+    setError('')
+  }
+
+  function save(){
+    setError('')
+    try{
+      if(!validInput)throw Error('实盘数量必须为 0 至 999999 的整数')
+      const res=buildStockAdjustment(book,p.id,parsedQty,date,note)
+      commit(
+        res.book,
+        res.delta>0?`盘点盘盈 +${res.delta} ${p.unit}`:`盘点损耗 ${res.delta} ${p.unit}`,
+        {burst:{label:res.delta>0?`盘盈 +${res.delta}`:`损耗 ${res.delta}`,tone:res.delta>0?'buy':'expense'}}
+      )
+    }catch(e){setError(failure(e))}
+  }
+
+  return <Modal title="库存盘点校准" close={close} small>
+    <form onSubmit={e=>{e.preventDefault();save()}}>
+      <div className="modal-body stocktake-body">
+        <div className="detail-banner">
+          <Item p={p}/>
+        </div>
+        <div className="stock-line">
+          <span>账面库存 <b>{bookQty} {p.unit}</b></span>
+          <span>平均成本 <b>{bookQty?money(bookValue/bookQty,true):'—'}</b></span>
+        </div>
+        <div className="form-grid">
+          <Field label={'实盘数量（'+p.unit+'）'}>
+            <div className="qty-stepper">
+              <button type="button" className="step-btn" aria-label="减少数量" disabled={!validInput||parsedQty<=0} onClick={()=>step(-1)}><Minus size={14}/></button>
+              <input data-focus value={qtyText} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>{setQtyText(e.target.value);setEdited(true);setError('')}}/>
+              <button type="button" className="step-btn" aria-label="增加数量" disabled={validInput&&parsedQty>=999999} onClick={()=>step(1)}><Plus size={14}/></button>
+            </div>
+          </Field>
+          <Field label="盘点日期">
+            <input type="date" required max={today} value={date} onChange={e=>handleDate(e.target.value)}/>
+          </Field>
+          <TextField label="盘点说明" wide value={note} set={v=>{setNote(v);setError('')}} placeholder="如 月底实盘、破损损耗、漏记补入" max={230}/>
+        </div>
+        <div className="preview stocktake-preview" data-tone={previewTone}>
+          {!validInput
+            ? <span className="muted">请输入 0 至 999999 的整数实盘数量</span>
+            : delta===0
+              ? <span className="muted">账面与实盘一致，无需校准</span>
+              : delta>0
+                ? <><span>盘盈 <b className="good">+{delta} {p.unit}</b></span><span className="stocktake-detail">按均价 <strong>{money(avgCost,true)}</strong> 校准入库</span></>
+                : <><span>盘亏 <b className="negative">{delta} {p.unit}</b></span><span className="stocktake-detail">核销损耗成本 <strong>{money(lossCost,true)}</strong>（计入利润扣减）</span></>}
+        </div>
+        <ErrorText error={error}/>
+      </div>
+      <Footer close={close} disabled={!validInput||!date||date>today||delta===0} text="确认校准"/>
     </form>
   </Modal>
 }

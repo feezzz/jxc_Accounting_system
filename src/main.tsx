@@ -7,7 +7,7 @@ import {type SyncState,isFileSyncSupported,initFileSync,bindBackupFile,syncBacku
 import {Brand,Avatar,CatIcon,accent,Modal,AnimatedPop,Segmented} from './ui'
 import {Metrics,Trend,Breakdown,Profit} from './charts'
 import {HeroCompanion,CelebrationFX,loadTheme,saveTheme,themeOptions,ThemeIcon,type Theme,type BurstEvent} from './themes'
-import {EntryForm,CategoryForm,ProductForm,Detail,actions,type CommitOptions} from './forms'
+import {EntryForm,CategoryForm,ProductForm,StockAdjustDialog,Detail,actions,type CommitOptions} from './forms'
 import {Transactions,Inventory,Parties,SearchDialog,ProfitDialog,type QuickCommand} from './tables'
 import {Dates,DataDialog,ImportDialog,Books,Alerts,Help,range} from './controls'
 import '@fontsource-variable/dm-sans'
@@ -18,7 +18,7 @@ import './responsive.css'
 
 type Page='home'|Kind|'stock'|'parties'|'all'|'category'
 type Dialog={type:'entry',kind:Kind,existing?:Row,prefill?:Row,cat?:string,product?:string}|
-  {type:'item',stock?:Stock}|{type:'detail',row:Row}|{type:'cat',category?:Category}|
+  {type:'item',stock?:Stock}|{type:'adjust',stock:Stock}|{type:'detail',row:Row}|{type:'cat',category?:Category}|
   {type:'search'|'money'|'data'|'import'|'help'}
 type Pop='account'|'dates'|'alerts'|'categories'|null
 type ToastState={id:number,text:string,tone:'ok'|'info'|'warn',leaving:boolean,duration:number,undoBook?:Book,undoMeta?:BackupMeta}
@@ -321,7 +321,7 @@ function App(){
   const primaryAction=(k:Kind)=><button className="btn primary" onClick={()=>entry(k)}><Plus size={17}/>{actions[k]}</button>
   const inventory=<Inventory book={book} stocks={stocks} cat={cat||filter} initial={alertOnly?'low':''} key={'inventory'+String(alertOnly)+cat}
     changeCat={cat?undefined:setFilter} history={history} edit={stock=>dialog({type:'item',stock})}
-    buy={s=>entry('buy',s)} sell={s=>entry('sale',s)} add={cat?addProduct:undefined} onImport={()=>dialog({type:'import'})} show={show}/>
+    buy={s=>entry('buy',s)} sell={s=>entry('sale',s)} adjust={stock=>dialog({type:'adjust',stock})} add={cat?addProduct:undefined} onImport={()=>dialog({type:'import'})} show={show}/>
   const breakdown=<Breakdown add={()=>dialog({type:'cat'})} show={show} theme={theme} rows={rows} stocks={stocks} categories={book.categories} select={id=>go('category',id)} onProduct={history}/>
   const catList=book.categories.map(c=><button key={c.id} title={c.name} className={'category '+(cat===c.id?'active':'')} style={accent(c.color)} onClick={()=>go('category',c.id)}>
     <CatIcon id={c.id}/><span>{c.name}</span></button>)
@@ -441,6 +441,7 @@ function App(){
     </div>
     {modal?.type==='entry'&&<EntryForm {...shared} initial={modal}/>}
     {modal?.type==='item'&&<ProductForm {...shared} stock={modal.stock} cat={cat||filter||undefined}/>}
+    {modal?.type==='adjust'&&<StockAdjustDialog {...shared} stock={modal.stock}/>}
     {modal?.type==='detail'&&<Detail {...shared} row={modal.row} allRows={ledger.rows}
       onSelectRow={row=>dialog({type:'detail',row})}
       edit={()=>dialog({type:'entry',existing:modal.row,kind:modal.row.kind})}

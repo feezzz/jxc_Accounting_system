@@ -82,7 +82,7 @@ export function parseCsvMatrix(raw: string): CsvMatrix{
 }
 
 const headerAliases: Record<string, string[]> = {
-  kind: ['单据类型','类型','交易类型'],
+  kind: ['单据类型','类型','交易类型','来源'],
   date: ['业务日期','日期','交易日期'],
   time: ['时间','交易时间'],
   cat: ['项目分类','分类','项目'],
@@ -163,7 +163,7 @@ function parseKind(raw: string): Kind | null{
   const s = raw.trim().toLowerCase()
   if(s === '进货' || s === '入库' || s === '采购' || s === 'buy') return 'buy'
   if(s === '销售' || s === '出库' || s === '开单' || s === '售出' || s === 'sale') return 'sale'
-  if(s === '支出' || s === '费用' || s === '费用支出' || s === 'expense') return 'expense'
+  if(s === '支出' || s === '费用' || s === '费用支出' || s === '独立支出' || s.endsWith('额外开支') || s === 'expense') return 'expense'
   return null
 }
 
@@ -301,9 +301,10 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
 
   for(const {rowNum: excelRow, cells: r} of dataRows){
     const get = (k: string) => cell(r, col[k])
-    const kind = parseKind(get('kind'))
+    const rawKind = get('kind')
+    const kind = parseKind(rawKind)
     if(!kind){
-      errors.push({row: excelRow, message: `单据类型「${get('kind') || '空'}」无效，请填写：进货、销售 或 支出`})
+      errors.push({row: excelRow, message: `单据类型「${rawKind || '空'}」无效，请填写：进货、销售 或 支出`})
       continue
     }
     const dt = normalizeDate(get('date'))
@@ -474,6 +475,11 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
 
     const party = get('party').slice(0, 60)
     const note = get('note').slice(0, 250)
+    const title = kind === 'expense'
+      ? (rawKind.endsWith('额外开支')
+        ? (name.includes(rawKind) ? name : `${name}（${rawKind}）`).slice(0, 60)
+        : name)
+      : ''
     const parsedTime = normalizeTime(get('time'))
     const explicitTime = parsedTime ? parsedTime.time : dt.time
     const sortTime = parsedTime ? parsedTime.sortTime : dt.sortTime
@@ -484,7 +490,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
       time: explicitTime ?? '',
       cat: catId,
       product: productId,
-      title: kind === 'expense' ? name : '',
+      title,
       qty,
       price: priceCents,
       cost: kind === 'sale' && isService ? costCents : 0,
@@ -496,7 +502,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
     }
     parsedItems.push({entry, sortTime})
     preview.push({
-      row: excelRow, kind, date, catName: resolvedCatName, name,
+      row: excelRow, kind, date, catName: resolvedCatName, name: kind === 'expense' ? title : name,
       qty, price: priceCents, fees: feesCents, party
     })
   }

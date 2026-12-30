@@ -205,7 +205,7 @@ export function Parties({rows,show,onSelectParty,allUnpaidCount=0,onShowAll}:{ro
   </>
 }
 
-export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,history,add,onImport,show}:{book:Book,stocks:Stock[],cat:string,changeCat?:(v:string)=>void,edit:(s:Stock)=>void,buy:(s:Stock)=>void,sell:(s:Stock)=>void,initial?:string,history:(s:Stock)=>void,add?:()=>void,onImport?:()=>void,show:boolean}){
+export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,adjust,initial,history,add,onImport,show}:{book:Book,stocks:Stock[],cat:string,changeCat?:(v:string)=>void,edit:(s:Stock)=>void,buy:(s:Stock)=>void,sell:(s:Stock)=>void,adjust?:(s:Stock)=>void,initial?:string,history:(s:Stock)=>void,add?:()=>void,onImport?:()=>void,show:boolean}){
   const [q,setQ]=useState('')
   const [filter,setFilter]=useState(initial||'')
   const [page,setPage]=useState(0)
@@ -242,6 +242,7 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
           <td className="num">{s.lastPrice?show?money(s.lastPrice,true):'••••':'—'}</td>
           <td><div className="row-actions">{p.tracked&&<button className="link" onClick={()=>buy(s)}>进货</button>}
             <button className="link" disabled={p.tracked&&!s.qty} onClick={()=>sell(s)}>销售</button>
+            {p.tracked&&adjust&&<button className="link" onClick={()=>adjust(s)}>盘点</button>}
             <button className="icon-btn" aria-label={'编辑'+p.name} onClick={()=>edit(s)}><SquarePen size={16}/></button>
           </div></td>
         </tr>
