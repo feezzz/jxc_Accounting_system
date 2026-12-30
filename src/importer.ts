@@ -173,6 +173,66 @@ function parseTracked(raw: string): boolean | null | 'invalid'{
   return 'invalid'
 }
 
+type ParsedItem = {entry: Entry, sortTime: string | null}
+
+function buyKey(catName: string, name: string, spec: string, color: string){
+  return JSON.stringify([catName, name.toLowerCase(), spec.toLowerCase(), color.toLowerCase()])
+}
+
+function collectBoughtProductKeys(dataRows: CsvRow[], col: Record<string, number>){
+  const boughtKeys = new Set<string>()
+  for(const {cells: r} of dataRows){
+    if(parseKind(cell(r, col.kind)) !== 'buy') continue
+    const catLabel = normCat(cell(r, col.cat)) || '其他项目'
+    const name = normProd(cell(r, col.name))
+    const spec = normProd(cell(r, col.spec))
+    const color = normProd(cell(r, col.color))
+    if(name) boughtKeys.add(buyKey(catLabel, name, spec, color))
+  }
+  return boughtKeys
+}
+
+function orderEntriesChronologically(parsedItems: ParsedItem[]): Entry[]{
+  let ascDate = 0, descDate = 0, ascTime = 0, descTime = 0
+  for(let i = 1; i < parsedItems.length; i++){
+    const prev = parsedItems[i - 1], cur = parsedItems[i]
+    const dCmp = prev.entry.date.localeCompare(cur.entry.date)
+    if(dCmp < 0) ascDate++
+    else if(dCmp > 0) descDate++
+    else if(prev.sortTime && cur.sortTime){
+      const tCmp = prev.sortTime.localeCompare(cur.sortTime)
+      if(tCmp < 0) ascTime++
+      else if(tCmp > 0) descTime++
+    }
+  }
+  const isDescending = descDate > ascDate || (descDate === 0 && ascDate === 0 && descTime > ascTime)
+
+  const byDate = new Map<string, ParsedItem[]>()
+  for(const item of parsedItems){
+    const list = byDate.get(item.entry.date)
+    if(list) list.push(item)
+    else byDate.set(item.entry.date, [item])
+  }
+  const ordered: Entry[] = []
+  for(const date of [...byDate.keys()].sort()){
+    const group = byDate.get(date)!
+    if(isDescending) group.reverse()
+    const timedIdx: number[] = []
+    const timed: ParsedItem[] = []
+    group.forEach((item, i) => {
+      if(item.sortTime !== null){ timedIdx.push(i); timed.push(item) }
+    })
+    timed.sort((a, b) => a.sortTime!.localeCompare(b.sortTime!))
+    timedIdx.forEach((slot, i) => { group[slot] = timed[i] })
+    let untimedIdx = 0
+    for(const item of group){
+      if(!item.entry.time) item.entry.time = fallbackTime(untimedIdx++)
+      ordered.push(item.entry)
+    }
+  }
+  return ordered
+}
+
 const defaultUnit: Record<string, string> = {phone: '台', wine: '瓶', invoice: '笔'}
 
 export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportMode, today = localDate()): ImportResult{
@@ -226,25 +286,11 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
   const catByName = new Map(base.categories.map(c => [c.name.trim(), c.id]))
   const prodKey = (cat: string, name: string, spec: string, color: string) =>
     JSON.stringify([cat, name, spec, color].map(s => s.toLowerCase().trim()))
-  const buyKey = (catName: string, name: string, spec: string, color: string) =>
-    JSON.stringify([catName, name.toLowerCase(), spec.toLowerCase(), color.toLowerCase()])
   const prodByKey = new Map<string, Product>(base.products.map(p => [prodKey(p.cat, p.name, p.spec, p.color), p]))
 
-  // First pass: check which products ever appear as 'buy' so tracked vs service classification is order-independent
-  const boughtKeys = new Set<string>()
   const dataRows = parsed.rows.slice(1)
-  for(const {cells: r} of dataRows){
-    const k = parseKind(cell(r, col.kind))
-    if(k === 'buy'){
-      const catLabel = normCat(cell(r, col.cat)) || '其他项目'
-      const name = normProd(cell(r, col.name))
-      const spec = normProd(cell(r, col.spec))
-      const color = normProd(cell(r, col.color))
-      if(name) boughtKeys.add(buyKey(catLabel, name, spec, color))
-    }
-  }
+  const boughtKeys = collectBoughtProductKeys(dataRows, col)
 
-  type ParsedItem = {entry: Entry, sortTime: string | null}
   const errors: ImportError[] = []
   const preview: ImportPreviewRow[] = []
   const parsedItems: ParsedItem[] = []
@@ -444,45 +490,7 @@ export function parseCsvImport(csvText: string, currentBook: Book, mode: ImportM
     }
   }
 
-  // Detect descending input (e.g. UI's .reverse() export) to restore chronological order accurately
-  let ascDate = 0, descDate = 0, ascTime = 0, descTime = 0
-  for(let i = 1; i < parsedItems.length; i++){
-    const prev = parsedItems[i - 1], cur = parsedItems[i]
-    const dCmp = prev.entry.date.localeCompare(cur.entry.date)
-    if(dCmp < 0) ascDate++
-    else if(dCmp > 0) descDate++
-    else if(prev.sortTime && cur.sortTime){
-      const tCmp = prev.sortTime.localeCompare(cur.sortTime)
-      if(tCmp < 0) ascTime++
-      else if(tCmp > 0) descTime++
-    }
-  }
-  const isDescending = descDate > ascDate || (descDate === 0 && ascDate === 0 && descTime > ascTime)
-
-  const byDate = new Map<string, ParsedItem[]>()
-  for(const item of parsedItems){
-    const list = byDate.get(item.entry.date)
-    if(list) list.push(item)
-    else byDate.set(item.entry.date, [item])
-  }
-  const sortedNew: Entry[] = []
-  for(const date of [...byDate.keys()].sort()){
-    const group = byDate.get(date)!
-    if(isDescending) group.reverse()
-    const timedIdx: number[] = []
-    const timed: ParsedItem[] = []
-    group.forEach((item, i) => {
-      if(item.sortTime !== null){ timedIdx.push(i); timed.push(item) }
-    })
-    timed.sort((a, b) => a.sortTime!.localeCompare(b.sortTime!))
-    timedIdx.forEach((slot, i) => { group[slot] = timed[i] })
-    let untimedIdx = 0
-    for(const item of group){
-      if(!item.entry.time) item.entry.time = fallbackTime(untimedIdx++)
-      sortedNew.push(item.entry)
-    }
-  }
-
+  const sortedNew = orderEntriesChronologically(parsedItems)
   const merged: Book = {...base, entries: [...base.entries, ...sortedNew]}
   try{
     calculate(merged, today)

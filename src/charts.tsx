@@ -285,7 +285,6 @@ export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,ad
   })
   const focus=segments.find(c=>c.id===hover)
 
-  // Top products by profit (within period) and tied-up stock value (current)
   const {profitTop,stockTop}=useMemo(()=>{
     const stockTop=stocks.filter(s=>s.item.tracked&&s.value>0)
       .sort((a,b)=>b.value-a.value).slice(0,3)

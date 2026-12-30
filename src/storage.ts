@@ -25,7 +25,7 @@ export function saveBackupMeta(account:Account,meta:BackupMeta):BackupMeta{
     lastBackupAt:Number(meta.lastBackupAt)||0,
     changesSinceBackup:Math.max(0,Number(meta.changesSinceBackup)||0)
   }
-  try{localStorage.setItem(metaKey(account),JSON.stringify(next))}catch{/* 忽略存储配额 */}
+  try{localStorage.setItem(metaKey(account),JSON.stringify(next))}catch{}
   return next
 }
 export function recordBackupChange(account:Account,delta=1):BackupMeta{

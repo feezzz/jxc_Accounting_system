@@ -78,7 +78,6 @@ test('演示账本与示例表经 formatRowsCsv 导出（含倒序流水）后�
   const demoLedger = calculate(demoBook, today)
   const demoSummary = summary(demoLedger.rows)
 
-  // 正序与 UI 倒序（.reverse()）两种导出都应无损回环
   for(const exportedRows of [demoLedger.rows, [...demoLedger.rows].reverse()]){
     const csv = formatRowsCsv(demoBook, exportedRows)
     const imported = parseCsvImport(csv, emptyBook(), 'replace', today)
@@ -91,7 +90,6 @@ test('演示账本与示例表经 formatRowsCsv 导出（含倒序流水）后�
     assert.equal(care.tracked, false, '非电子发票分类下的服务项目回环后仍为服务')
   }
 
-  // 标准示例表导入 -> formatRowsCsv -> 再导入
   const tplRes = parseCsvImport(buildTemplateCsv(today), emptyBook(), 'replace', today)
   assert.equal(tplRes.ok, true, JSON.stringify(tplRes.errors))
   const tplLedger = calculate(tplRes.book, today)
@@ -127,7 +125,6 @@ test('backupReminder 文案与 saveBackupMeta 精确恢复备份元数据', () =
 test('同日先卖后买不提前入库，且支持倒序 UI 导出恢复真实先后顺序（含同分钟平局）', () => {
   const today = '2026-12-29'
 
-  // 1) 带时间：Day1 进货 100；Day2 09:00 卖 1（成本应为 100，不能被 15:00 进货 300 摊成 200），Day2 15:00 进货 300
   const timedCsv = [
     '单据类型,业务日期,时间,项目分类,商品或支出名称,数量,单价',
     '进货,2026-12-01,08:00,手机,测试机A,1,100',
@@ -140,7 +137,6 @@ test('同日先卖后买不提前入库，且支持倒序 UI 导出恢复真实�
   assert.equal(summary(l1.rows).costs, 10000, '上午销售必须按 100 元结算，不能被下午 300 元进货摊高')
   assert.equal(l1.stocks[0].value, 30000, '下午进货后剩余 1 台库存值应为 300 元')
 
-  // 2) 无时间：同日按文件顺序保留先卖后买，不无条件把进货提前
   const untimedCsv = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价',
     '进货,2026-12-01,手机,测试机A,1,100',
@@ -153,7 +149,6 @@ test('同日先卖后买不提前入库，且支持倒序 UI 导出恢复真实�
   assert.equal(summary(l2.rows).costs, 10000)
   assert.equal(l2.stocks[0].value, 30000)
 
-  // 3) 倒序 UI 导出（含 Day3 同分钟 10:00 先买后卖的平局）应准确恢复真实顺序
   const tieBook = r1.book
   const prod = tieBook.products[0]
   const bookWithTie = {
@@ -186,7 +181,6 @@ test('缺列/残缺的进货行返回行级错误而不抛 TypeError', () => {
 })
 
 test('未闭合双引号报错、空行不偏移 Excel 行号、引号前允许空白', () => {
-  // 1) 未闭合双引号（第 2 行为空行，第 4 行起未闭合并吞掉第 5 行）
   const unclosedCsv = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价',
     '',
@@ -200,7 +194,6 @@ test('未闭合双引号报错、空行不偏移 Excel 行号、引号前允许�
   assert.equal(unclosedRes.ok, false)
   assert.deepEqual(unclosedRes.errors, [{row: 4, message: 'CSV 存在未闭合的双引号，请检查表格格式'}])
 
-  // 2) 空行不偏移错误行号
   const withBlanks = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价',
     '',
@@ -212,7 +205,6 @@ test('未闭合双引号报错、空行不偏移 Excel 行号、引号前允许�
   assert.equal(blankRes.ok, false)
   assert.deepEqual(blankRes.errors.map(e => e.row), [3, 5])
 
-  // 3) 引号前有空格仍正确识别引号字段（保留逗号）
   const spaceQuoteCsv = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价',
     '进货, 2026-12-01, 手机, "iPhone, 16 Pro", 1, " 6,680 "'
@@ -224,7 +216,7 @@ test('未闭合双引号报错、空行不偏移 Excel 行号、引号前允许�
 })
 
 test('超长分类（>16字）与超长商品字段（>60字）截断前归一化去重，不会触发重复键失败', () => {
-  const catBase = '超长自定义分类名称一二三四五六七' // 16 chars
+  const catBase = '超长自定义分类名称一二三四五六七'
   const nameBase = 'P'.repeat(60)
   const specBase = 'S'.repeat(60)
   const colorBase = 'C'.repeat(60)
@@ -245,9 +237,6 @@ test('超长分类（>16字）与超长商品字段（>60字）截断前归一�
 test('电子发票分类倒序实物、真实撇号商品、公式转义商品名及 VIP/vip 大小写分类均正确归类', () => {
   const today = '2026-12-29'
 
-  // 1) 电子发票分类内含进货的实物，即便销售行排在进货行前面（倒序）也应归类为实物
-  // 2) '82拉菲（真实撇号）与 '+Plus（公式转义后的 +Plus）在 Pass1/Pass2 与导出回环中保持一致
-  // 3) VIP 进货实物与 vip 销售服务（带单位成本）互不串味
   const csv = [
     '单据类型,业务日期,项目分类,商品或支出名称,单位,数量,单价,单位成本',
     '销售,2026-12-05,电子发票,税控UKey,个,1,300,',
@@ -282,7 +271,6 @@ test('电子发票分类倒序实物、真实撇号商品、公式转义商品�
   assert.equal(vipGoods?.tracked, true)
   assert.equal(lowerVipSvc?.tracked, false)
 
-  // 经 formatRowsCsv 导出再导入，'82拉菲 与 +Plus 依然无损保留
   const roundTripCsv = formatRowsCsv(res.book, [...ledger.rows].reverse())
   const rt = parseCsvImport(roundTripCsv, emptyBook(), 'replace', today)
   assert.equal(rt.ok, true, JSON.stringify(rt.errors))
@@ -309,7 +297,6 @@ test('金额列在单价列之前优先取单价，支出行单价为空回退�
   assert.equal(s.fees, 50000)
   assert.equal(s.profit, 50000)
 
-  // 支出行数量非空且非 1，或额外开支非零，应报行级错误而非静默丢弃
   const badExpense = [
     '单据类型,业务日期,项目分类,商品或支出名称,数量,单价,额外开支',
     '支出,2026-12-03,公共费用,水电费,2,350,0',
@@ -319,7 +306,6 @@ test('金额列在单价列之前优先取单价，支出行单价为空回退�
   assert.equal(badRes.ok, false)
   assert.deepEqual(badRes.errors.map(e => e.row), [2, 3])
 
-  // 旧版导出的交易流水（无库存管理、无单位成本，只有已售成本）应按已售成本推导服务单位成本
   const legacyCsv = [
     '单据编号,日期,时间,类型,分类,项目或型号,配置或规格,颜色或香型,单位,数量,单价,交易金额,已售成本,额外开支,利润影响,往来方,备注',
     'XS261201-000001,2026-12-01,10:00,销售,其他项目,设备维护服务,门店服务,,次,2,360,720,160,0,560,,'

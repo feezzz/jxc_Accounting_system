@@ -233,7 +233,7 @@ function App(){
       else if(k==='e'){e.preventDefault();entry('expense')}
       else if(k==='i'){e.preventDefault();dialog({type:'import'})}
     }
-    const click=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.relative'))setPop(null)}
+    const click=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.relative, [data-pop]'))setPop(null)}
     const sync=(e:StorageEvent)=>{if(e.key===null||e.key==='yingji.v1.'+account)setStale(true)}
     window.addEventListener('keydown',handler);window.addEventListener('click',click);window.addEventListener('storage',sync)
     return ()=>{window.removeEventListener('keydown',handler);window.removeEventListener('click',click);window.removeEventListener('storage',sync)}
@@ -320,7 +320,7 @@ function App(){
         </div>}
         {home?<section className="hero-card" aria-label="经营概览">
           <div className="hero-copy">
-            <div className="profit-head"><h1>本期净利润</h1>{eye}<i/>{dates}{account==='demo'&&<button type="button" className="demo-pill" onClick={e=>{e.stopPropagation();setPop(pop==='account'?null:'account')}} title="当前为演示数据，点击可切换至「我的账本」">演示数据</button>}</div>
+            <div className="profit-head"><h1>本期净利润</h1>{eye}<i/>{dates}{account==='demo'&&<button type="button" data-pop="account" className="demo-pill" onClick={popup('account')} title="当前为演示数据，点击可切换至「我的账本」">演示数据</button>}</div>
             <Profit all={ledger.rows} rows={rows} period={period} show={show} motion={motion} boost={boost} inspect={()=>dialog({type:'money'})}/>
             <div className="actions">
               {primaryAction('sale')}
