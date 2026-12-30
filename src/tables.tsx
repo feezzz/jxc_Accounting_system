@@ -18,10 +18,10 @@ export function Stats({rows,show=true}:{rows:Row[],show?:boolean}){
   return <div className="card stats">{[['销售总额',totals.sales],['已售成本',totals.costs],['费用支出',totals.fees],['净利润',totals.profit]].map(([k,v])=>
     <div key={k}>{k}<b>{show?money(+v,true):'••••'}</b></div>)}</div>
 }
-export function ProfitDialog({rows,close,period,book,onCopyReport}:{rows:Row[],close:()=>void,period:Period,book:Book,onCopyReport:()=>void}){
+export function ProfitDialog({rows,close,period,book,onCopyReport}:{rows:Row[],close:()=>void,period:Period,book:Book,onCopyReport:()=>Promise<boolean>|boolean}){
   const t=summary(rows)
   const [copied,setCopied]=useState(false)
-  function copy(){onCopyReport();setCopied(true);setTimeout(()=>setCopied(false),1800)}
+  async function copy(){if(await onCopyReport()){setCopied(true);setTimeout(()=>setCopied(false),1800)}}
   return <Modal title="利润明细" close={close} small>
     <div className="modal-body">
       <div className="profit-dialog-top">
@@ -149,7 +149,7 @@ export function Inventory({book,stocks,cat,changeCat,edit,buy,sell,initial,histo
                 <b className={isLow?'warn':''}>{s.qty} {p.unit}</b>
                 {isLow&&<span className="low-pill" title={'预警值 '+p.warning+p.unit}><TriangleAlert size={12}/>低库存</span>}
               </div>
-              <div className="stock-bar" aria-hidden="true"><i className={s.qty===0?'out':isLow?'low':'ok'} style={{width:Math.max(s.qty>0?12:0,Math.round(ratio*100))+'%'}}/></div>
+              <div className="stock-bar" aria-hidden="true"><i className={s.qty===0?'out':isLow?'low':'ok'} style={{width:(s.qty===0?100:Math.max(12,Math.round(ratio*100)))+'%'}}/></div>
             </div>:<span className="service-tag">服务项目</span>}
           </td>
           <td className="num">{s.qty?show?money(s.value/s.qty,true):'••••':'—'}</td>
@@ -227,6 +227,7 @@ export function SearchDialog({book,stocks,rows,close,open,history,show,onCommand
   },[cursor])
 
   function onKey(e:React.KeyboardEvent<HTMLInputElement>){
+    if(e.nativeEvent.isComposing)return
     if(!items.length)return
     if(e.key==='ArrowDown'){e.preventDefault();setCursor(c=>(c+1)%items.length)}
     else if(e.key==='ArrowUp'){e.preventDefault();setCursor(c=>(c-1+items.length)%items.length)}

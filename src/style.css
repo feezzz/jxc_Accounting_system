@@ -278,6 +278,7 @@ main{display:flex;flex-direction:column;gap:var(--gap);position:relative;padding
 .rank-bar{flex:1;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
 .rank-bar i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
 .rank-item b{font:700 12px var(--font-numbers);color:var(--ink);flex:none}
+.rank-empty{font-size:12px;padding:6px 4px;text-align:center}
 
 /* Tables */
 .transactions .card-head h2{margin-right:8px}
@@ -328,7 +329,7 @@ td.num{color:var(--ink);font-size:13.5px}
 .stock-bar i{display:block;height:100%;border-radius:inherit}
 .stock-bar i.ok{background:var(--good)}
 .stock-bar i.low{background:#f59e0b}
-.stock-bar i.out{background:var(--red)}
+.stock-bar i.out{background:var(--red-bg);box-shadow:inset 0 0 0 1px rgba(220,38,38,.4)}
 .service-tag{font-size:12px;font-weight:600;color:var(--violet);background:var(--violet-bg);padding:2px 9px;border-radius:7px}
 
 .filters{gap:10px;padding:15px 20px;flex-wrap:wrap;border-bottom:1px solid var(--line)}

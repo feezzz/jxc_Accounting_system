@@ -2,7 +2,7 @@ import {createRoot} from 'react-dom/client'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {LayoutDashboard, PackagePlus, ShoppingCart, Boxes,Wallet,ScrollText,Plus,Database, CircleHelp, Layers3, Search, Bell, ChevronDown, Eye, EyeOff, Check, SquarePen, CircleAlert,Menu,BookOpen,Sparkles,FileSpreadsheet,RotateCcw} from 'lucide-react'
 import {type Book,type Kind,type Row,type Stock,type Period,type Category,calculate,inside,low,itemLabel,money,summary} from './ledger'
-import {load,persist,type Account,accountNames,loadBackupMeta,recordBackupChange,markBackedUp,backupReminder} from './storage'
+import {load,persist,type Account,type BackupMeta,accountNames,loadBackupMeta,saveBackupMeta,recordBackupChange,markBackedUp,backupReminder} from './storage'
 import {Brand,Avatar,CatIcon,accent,Modal,AnimatedPop,Segmented} from './ui'
 import {Metrics,Trend,Breakdown,Profit} from './charts'
 import {HeroCompanion,CelebrationFX,loadTheme,saveTheme,themeOptions,ThemeIcon,type Theme,type BurstEvent} from './themes'
@@ -20,7 +20,7 @@ type Dialog={type:'entry',kind:Kind,existing?:Row,prefill?:Row,cat?:string,produ
   {type:'item',stock?:Stock}|{type:'detail',row:Row}|{type:'cat',category?:Category}|
   {type:'search'|'money'|'data'|'import'|'help'}
 type Pop='account'|'dates'|'alerts'|'categories'|null
-type ToastState={id:number,text:string,tone:'ok'|'info'|'warn',leaving:boolean,duration:number,undoBook?:Book}
+type ToastState={id:number,text:string,tone:'ok'|'info'|'warn',leaving:boolean,duration:number,undoBook?:Book,undoMeta?:BackupMeta}
 const nav=[
   {key:'home',name:'经营概览',Icon:LayoutDashboard},
   {key:'buy',name:'进货管理',Icon:PackagePlus},
@@ -69,12 +69,12 @@ function App(){
   }
   useEffect(()=>{saveTheme(theme)},[])
 
-  function notify(text:string,tone:'ok'|'info'|'warn'='ok',undoBook?:Book){
+  function notify(text:string,tone:'ok'|'info'|'warn'='ok',undoBook?:Book,undoMeta?:BackupMeta){
     clearTimeout(toastTimers.current.a)
     clearTimeout(toastTimers.current.b)
     const id=Date.now()+Math.random()
     const duration=undoBook?5000:2400
-    setToast({id,text,tone,leaving:false,duration,undoBook})
+    setToast({id,text,tone,leaving:false,duration,undoBook,undoMeta})
     toastTimers.current.a=window.setTimeout(()=>{
       setToast(cur=>cur&&cur.id===id?{...cur,leaving:true}:cur)
       toastTimers.current.b=window.setTimeout(()=>{
@@ -117,7 +117,7 @@ function App(){
       prev.profit+=r.profit
       map.set(r.product,prev)
     }
-    let best='',max=-Infinity
+    let best='',max=0
     for(const v of map.values()){if(v.profit>max){max=v.profit;best=v.name}}
     return best
   },[rows])
@@ -141,23 +141,33 @@ function App(){
     setState(load(a));setBackupMeta(loadBackupMeta(a));setStale(false);setTime('30');setShow(true);go('home');notify('已切换到'+accountNames[a],'info')
   }
   function commit(next:Book,message:string,opts?:CommitOptions){
+    const prevMeta=backupMeta
     const updated=persist(account,state.raw,next)
     setState(updated)
     const delta=Math.max(1,Math.abs(next.entries.length-book.entries.length))
-    setBackupMeta(recordBackupChange(account,delta))
-    if(next.entries.length>book.entries.length){
+    setBackupMeta(opts?.isRestore?markBackedUp(account):recordBackupChange(account,delta))
+    if(opts?.burst){
+      setBurst({id:Date.now()+Math.random(),...opts.burst})
       setBoost(b=>b+1)
-      if(opts?.burst)setBurst({id:Date.now()+Math.random(),...opts.burst})
-      if(!inside(next.entries.at(-1)!.date,period))setTime('all')
+    }else if(next.entries.length>book.entries.length){
+      setBoost(b=>b+1)
     }
+    const prevEntries=new Map(book.entries.map(e=>[e.id,e]))
+    const hasOutsideEntry=next.entries!==book.entries&&next.entries.some(e=>{
+      const prev=prevEntries.get(e.id)
+      return (!prev||prev!==e)&&!inside(e.date,period)
+    })
+    if(opts?.showAll||hasOutsideEntry)setTime('all')
     if(cat&&!next.categories.some(c=>c.id===cat))go('home')
-    close();notify(message,opts?.undoBook?'warn':'ok',opts?.undoBook)
+    if(focus&&!next.products.some(p=>p.id===focus))setFocus('')
+    close();notify(message,opts?.undoBook?'warn':'ok',opts?.undoBook,opts?.undoBook?prevMeta:undefined)
   }
   function undoDelete(){
     if(!toast?.undoBook)return
     try{
       const restored=persist(account,state.raw,toast.undoBook)
       setState(restored)
+      if(toast.undoMeta)setBackupMeta(saveBackupMeta(account,toast.undoMeta))
       notify('已撤销删除，单据已恢复','ok')
     }catch{notify('恢复失败，请刷新页面重试','warn')}
   }
@@ -174,7 +184,8 @@ function App(){
     try{
       await navigator.clipboard.writeText(lines.join('\n'))
       notify('已复制本期经营简报，可直接粘贴到微信或备忘录','ok')
-    }catch{notify('当前浏览器不支持自动复制','warn')}
+      return true
+    }catch{notify('当前浏览器不支持自动复制','warn');return false}
   }
   function runCommand(cmd:QuickCommand){
     if(cmd==='sale'||cmd==='buy'||cmd==='expense')entry(cmd)
@@ -309,7 +320,7 @@ function App(){
         </div>}
         {home?<section className="hero-card" aria-label="经营概览">
           <div className="hero-copy">
-            <div className="profit-head"><h1>本期净利润</h1>{eye}<i/>{dates}{account==='demo'&&<button type="button" className="demo-pill" onClick={popup('account')} title="当前为演示数据，点击可切换至「我的账本」">演示数据</button>}</div>
+            <div className="profit-head"><h1>本期净利润</h1>{eye}<i/>{dates}{account==='demo'&&<button type="button" className="demo-pill" onClick={e=>{e.stopPropagation();setPop(pop==='account'?null:'account')}} title="当前为演示数据，点击可切换至「我的账本」">演示数据</button>}</div>
             <Profit all={ledger.rows} rows={rows} period={period} show={show} motion={motion} boost={boost} inspect={()=>dialog({type:'money'})}/>
             <div className="actions">
               {primaryAction('sale')}

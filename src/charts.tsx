@@ -38,9 +38,9 @@ const palettes:Record<Theme,{
 
 function Spark({values,color,bars}:{values:number[],color:string,bars:boolean}){
   const id=useId()
-  const min=Math.min(...values), max=Math.max(...values)
-  const data=values.length<2?[0,0]:values
-  const pts:Point[]=data.map((v,i)=>[i*100/(data.length-1),38-(v-min)*31/(max-min||1)])
+  const data=values.length<2?[values[0]??0,values[0]??0]:values
+  const min=Math.min(...data), max=Math.max(...data)
+  const pts:Point[]=data.map((v,i)=>[i*100/(data.length-1),max===min?22:38-(v-min)*31/(max-min)])
   const path=curve(pts)
   const tip=pts.at(-1)!
   return <svg className="spark" viewBox="0 0 100 48" preserveAspectRatio="none" aria-hidden="true">
@@ -285,13 +285,11 @@ export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,ad
   })
   const focus=segments.find(c=>c.id===hover)
 
-  // Top products by profit (within period) or tied-up stock value (current)
-  const topProducts=useMemo(()=>{
-    if(rankTab==='stock'){
-      return stocks.filter(s=>s.item.tracked&&s.value>0)
-        .sort((a,b)=>b.value-a.value).slice(0,3)
-        .map(s=>({stock:s,label:s.item.name,amount:s.value,sub:`在库 ${s.qty}${s.item.unit}`}))
-    }
+  // Top products by profit (within period) and tied-up stock value (current)
+  const {profitTop,stockTop}=useMemo(()=>{
+    const stockTop=stocks.filter(s=>s.item.tracked&&s.value>0)
+      .sort((a,b)=>b.value-a.value).slice(0,3)
+      .map(s=>({stock:s,label:s.item.name,amount:s.value,sub:`在库 ${s.qty}${s.item.unit}`}))
     const map=new Map<string,{stock?:Stock,name:string,profit:number,qty:number,unit:string}>()
     for(const r of rows){
       if(r.kind!=='sale'||!r.product||!r.item)continue
@@ -299,10 +297,12 @@ export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,ad
       prev.profit+=r.profit;prev.qty+=r.qty
       map.set(r.product,prev)
     }
-    return [...map.values()].filter(v=>v.stock&&v.profit>0)
+    const profitTop=[...map.values()].filter(v=>v.stock&&v.profit>0)
       .sort((a,b)=>b.profit-a.profit).slice(0,3)
       .map(v=>({stock:v.stock!,label:v.name,amount:v.profit,sub:`售 ${v.qty}${v.unit}`}))
-  },[rows,stocks,rankTab])
+    return {profitTop,stockTop}
+  },[rows,stocks])
+  const topProducts=rankTab==='stock'?stockTop:profitTop
   const maxRank=topProducts[0]?.amount||1
 
   const strokeOutline=theme==='doodle'?'#1e1d1a':theme==='cartoon'?'#2d2638':'none'
@@ -343,7 +343,7 @@ export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,ad
           <Dot color={c.color}/><span>{c.name}</span><small>{mode==='sales'?money(c.sales):c.count+' 笔'}</small><b>{c.pct.toFixed(1)}%</b>
         </button>)}</div>
       </div>
-      {topProducts.length>0&&<div className="rank-strip">
+      {(profitTop.length>0||stockTop.length>0)&&<div className="rank-strip">
         <div className="rank-head">
           <span>单品洞察</span>
           <div className="rank-tabs">
@@ -351,12 +351,12 @@ export function Breakdown({rows,stocks,categories,show,theme,select,onProduct,ad
             <button type="button" className={rankTab==='stock'?'on':''} onClick={()=>setRankTab('stock')}>压货榜</button>
           </div>
         </div>
-        <div className="rank-list">{topProducts.map((p,i)=><button key={p.stock.item.id} type="button" className="rank-item" onClick={()=>onProduct(p.stock)} title={'查看 '+p.label+' 相关流水'}>
+        {topProducts.length>0?<div className="rank-list">{topProducts.map((p,i)=><button key={p.stock.item.id} type="button" className="rank-item" onClick={()=>onProduct(p.stock)} title={'查看 '+p.label+' 相关流水'}>
           <em className="rank-no">{i+1}</em>
           <span className="rank-name">{p.label}</span>
           <span className="rank-bar" aria-hidden="true"><i style={{width:Math.max(14,Math.round(p.amount/maxRank*100))+'%'}}/></span>
           <b>{money(p.amount)}</b>
-        </button>)}</div>
+        </button>)}</div>:<div className="rank-empty muted">{rankTab==='profit'?'该时段暂无盈利单品':'当前暂无在库实物'}</div>}
       </div>}
     </>}
   </section>

@@ -79,7 +79,7 @@ export function ImportDialog({book,account,commit,close}:{book:Book,account:Acco
   function confirmImport(){
     if(!result?.ok||!result.book)return
     try{
-      commit(result.book,`已导入 ${result.stats.newEntries} 笔流水`+(result.stats.newProducts?`（自动建档 ${result.stats.newProducts} 个商品）`:''),{burst:{label:'导入完成 ✓',tone:'import'}})
+      commit(result.book,`已导入 ${result.stats.newEntries} 笔流水`+(result.stats.newProducts?`（自动建档 ${result.stats.newProducts} 个商品）`:''),{burst:{label:'导入完成 ✓',tone:'import'},showAll:mode==='replace'})
     }catch(e){setError(failure(e))}
   }
 
@@ -201,7 +201,7 @@ export function DataDialog({book,account,backupMeta,onBackedUp,onOpenImport,comm
       </div>
       {incoming&&<div className="restore">
         <p>导入的 {incoming.products.length} 个商品和 {incoming.entries.length} 笔流水将替换「{accountNames[account]}」的全部数据。请先备份当前账本。</p>
-        <button type="button" className="btn danger" onClick={()=>{try{commit(incoming,'备份已恢复')}catch(e){setError(failure(e))}}}>确认替换当前账本</button>
+        <button type="button" className="btn danger" onClick={()=>{try{commit(incoming,'备份已恢复',{isRestore:true,showAll:true})}catch(e){setError(failure(e))}}}>确认替换当前账本</button>
       </div>}
       <ErrorText error={error}/>
     </div>

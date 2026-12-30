@@ -4,7 +4,7 @@ import {type Book,type Entry,type Kind,type Product,type Category,type Row,type 
 import {Modal,Picker,Item,accent,Segmented,useModalClose} from './ui'
 import type {BurstEvent} from './themes'
 
-export type CommitOptions={undoBook?:Book, burst?:Omit<BurstEvent,'id'>}
+export type CommitOptions={undoBook?:Book, burst?:Omit<BurstEvent,'id'>, showAll?:boolean, isRestore?:boolean}
 export type Commit=(book:Book,message:string,options?:CommitOptions)=>void
 type Props={book:Book,commit:Commit,close:()=>void}
 export const actions={buy:'进货入库',sale:'销售开单',expense:'新增支出'}
@@ -32,7 +32,7 @@ function blank(cat:string,tracked=cat!=='invoice'):Product{
 function tidy(p:Product):Product{
   return {...p,name:p.name.trim(),color:p.color.trim(),spec:p.spec.trim(),unit:p.unit.trim()}
 }
-function ProductFields({p,change,inline=false}:{p:Product,change:(p:Product)=>void,inline?:boolean}){
+function ProductFields({p,change,inline=false,refPrice='',setRefPrice}:{p:Product,change:(p:Product)=>void,inline?:boolean,refPrice?:string,setRefPrice?:(v:string)=>void}){
   const phone=p.cat==='phone',wine=p.cat==='wine'
   return <>
     <TextField label={phone?'手机型号':p.tracked?'商品名称':'项目名称'} value={p.name} set={name=>change({...p,name})}
@@ -42,7 +42,7 @@ function ProductFields({p,change,inline=false}:{p:Product,change:(p:Product)=>vo
       placeholder={phone?'如 256GB':wine?'如 53° · 500ml':'选填'} wide={!p.tracked&&!phone&&!wine}/>
     {(p.tracked||phone||wine)&&<TextField label={wine?'香型 / 年份':'颜色'} value={p.color} set={color=>change({...p,color})} placeholder="选填"/>}
     {p.tracked&&<Field label="库存预警值"><input type="number" min="0" max="999999" required value={Number.isNaN(p.warning)?'':p.warning} onChange={e=>change({...p,warning:e.target.valueAsNumber})}/></Field>}
-    {inline&&p.tracked&&<Field label="参考售价（元）"><input type="number" min="0" step=".01" placeholder="选填" value={p.price?p.price/100:''} onChange={e=>change({...p,price:Math.round(Number(e.target.value)*100)})}/></Field>}
+    {inline&&p.tracked&&setRefPrice&&<MoneyField label="参考售价（元）" value={refPrice} set={setRefPrice}/>}
   </>
 }
 
@@ -60,6 +60,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
   const initialItem=initial.product||seed?.product||products[0]?.id||''
   const [pid,setPid]=useState(initialItem)
   const [fresh,setFresh]=useState(()=>blank(cat,buy))
+  const [refPrice,setRefPrice]=useState('')
   const creating=!expense&&!pid
   const product=creating?fresh:products.find(p=>p.id===pid)
   const [qty,setQty]=useState(String(seed?.qty??1))
@@ -95,7 +96,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
 
   function choose(k:Kind,c:string,key?:string){
     const chosen=key??options(k,c)[0]?.id??''
-    setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'))
+    setCat(c);setPid(chosen);setKind(k);setFresh(blank(c,k==='buy'));setRefPrice('')
     setPrice(k==='expense'?'':defaultPrice(k,chosen));setCost(String(defaultCost(chosen)/100))
     setError('');setQty('1');setFees('')
   }
@@ -110,13 +111,29 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
     } catch { prior=undefined }
   }
   const stock=prior?.qty??0, value=prior?.value??0
+  let maxSellable=stock
+  if(sale&&product?.tracked&&pid&&date){
+    let running=stock, minBal=stock
+    const after=book.entries
+      .filter((r,i)=>r.product===pid&&i!==pos&&(r.date>date||(r.date===date&&pos>=0&&i>pos)))
+      .sort((a,b)=>a.date.localeCompare(b.date))
+    for(const r of after){
+      running+=r.kind==='buy'?r.qty:r.kind==='sale'?-r.qty:0
+      if(running<minBal)minBal=running
+    }
+    maxSellable=Math.max(0,minBal)
+  }
   const count=Number(qty)
-  const amount=Math.round(Number(price)*100)*(expense?1:count)
-  const costSum=product?.tracked?allocatedCost(value,count,stock):Math.round(Number(cost)*100)*count
-  const extra=Math.round(Number(fees)*100)
-  const profit=amount-costSum-extra
-  const oversold=sale&&product?.tracked&&count>stock
-  const maxStep=sale&&product?.tracked?Math.max(1,stock):999999
+  const validCount=/^\d+$/.test(qty)&&count>0
+  const validPrice=/^\d+(\.\d{1,2})?$/.test(price.trim())
+  const validFees=!fees.trim()||/^\d+(\.\d{1,2})?$/.test(fees.trim())
+  const validCost=!cost.trim()||/^\d+(\.\d{1,2})?$/.test(cost.trim())
+  const oversold=sale&&product?.tracked&&validCount&&count>maxSellable
+  const amount=validPrice&&(expense||validCount)?Math.round(Number(price.trim())*100)*(expense?1:count):NaN
+  const costSum=!validCount?NaN:product?.tracked?(count<=stock?allocatedCost(value,count,stock):NaN):validCost?(cost.trim()?Math.round(Number(cost.trim())*100):0)*count:NaN
+  const extra=validFees?(fees.trim()?Math.round(Number(fees.trim())*100):0):NaN
+  const profit=sale&&!oversold&&Number.isSafeInteger(amount)&&Number.isSafeInteger(costSum)&&Number.isSafeInteger(extra)?amount-costSum-extra:NaN
+  const maxStep=sale&&product?.tracked?Math.max(1,maxSellable):999999
   const stepQty=(delta:number)=>{
     const cur=Math.max(1,Number.isFinite(count)&&count>0?Math.floor(count):1)
     const next=Math.max(1,Math.min(maxStep,cur+delta))
@@ -130,12 +147,12 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
       const entry:Entry={id,kind,date,time:old?.time??nowTime(),cat,product:expense?'':product!.id,
         title:expense?title.trim():'',qty:expense?1:count,price:cents(price),fees:expense?0:cents(fees||'0'),
         cost:sale&&!product?.tracked?cents(cost||'0'):0,party:party.trim(),note:note.trim()}
-      const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:fresh.price}):undefined)
+      const next=replaceEntry(book,entry,creating?tidy({...fresh,price:sale?entry.price:cents(refPrice||'0')}):undefined)
       const stampText=sale?'成交 ✓':buy?'入库 ✓':'已记 ✓'
       commit(next,old?'单据已更新':kinds[kind]+'已记录',old?undefined:{burst:{label:stampText,tone:kind}})
     }catch(e){setError(failure(e))}
   }
-  const previewTone=oversold||(sale&&price&&profit<0)?'warn':sale&&price&&profit>0?'good':'info'
+  const previewTone=oversold||(Number.isSafeInteger(profit)&&profit<0)?'warn':Number.isSafeInteger(profit)&&profit>0?'good':'info'
   return <Modal title={old?'编辑'+kinds[kind]+'单':initial.prefill?'再记一笔 · '+kinds[kind]:actions[kind]} close={close}>
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
@@ -156,17 +173,17 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             </Field>
             {creating&&<div className="wide subform form-grid">
               {sale&&<div className="wide muted">此项不扣库存。需要管理库存的商品，请先在“进货”中入库。</div>}
-              <ProductFields p={fresh} change={setFresh} inline/>
+              <ProductFields p={fresh} change={setFresh} inline refPrice={refPrice} setRefPrice={setRefPrice}/>
             </div>}
             {product?.tracked&&pid&&<div className="wide stock-line">
               <span>本单前库存 <b>{stock} {product.unit}</b>{sale&&<>　平均成本 <b>{stock?money(value/stock,true):'—'}</b> / {product.unit}</>}</span>
-              {sale&&stock>1&&count!==stock&&<button type="button" className="quick-fill" onClick={()=>setQty(String(stock))}>全部可售 ({stock})</button>}
+              {sale&&maxSellable>1&&count!==maxSellable&&<button type="button" className="quick-fill" onClick={()=>setQty(String(maxSellable))}>全部可售 ({maxSellable})</button>}
             </div>}
             <Field label={kinds[kind]+'数量'+(product?.unit?'（'+product.unit+'）':'')}>
               <div className="qty-stepper">
-                <button type="button" className="step-btn" aria-label="减少数量" disabled={count<=1} onClick={()=>stepQty(-1)}><Minus size={14}/></button>
+                <button type="button" className="step-btn" aria-label="减少数量" disabled={!validCount||count<=1} onClick={()=>stepQty(-1)}><Minus size={14}/></button>
                 <input value={qty} inputMode="numeric" onFocus={e=>e.target.select()} onChange={e=>setQty(e.target.value)}/>
-                <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&product?.tracked&&count>=stock} onClick={()=>stepQty(1)}><Plus size={14}/></button>
+                <button type="button" className="step-btn" aria-label="增加数量" disabled={sale&&product?.tracked&&count>=maxSellable} onClick={()=>stepQty(1)}><Plus size={14}/></button>
               </div>
             </Field>
             <MoneyField label={sale?'销售单价':'进货单价'} value={price} set={setPrice}/>
@@ -181,9 +198,9 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
           </div>
           <TextField label="备注" value={note} set={setNote} wide placeholder="选填" max={250}/>
         </div>
-        {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isFinite(amount)?money(amount,true):'—'}</b></span>
-          {sale?<span>预计利润 <b className={profit<0?'negative':'good'}>{price&&!oversold&&Number.isFinite(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{stock+(count||0)} {product?.unit}</b></span>}
-          {sale&&!oversold&&amount>0&&costSum>=0&&extra>=0&&Number.isFinite(profit)&&<div className="profit-meter">
+        {!expense&&<div className="preview" data-tone={previewTone}><span>{sale?'销售金额':'进货金额'} <b>{Number.isSafeInteger(amount)?money(amount,true):'—'}</b></span>
+          {sale?<span>预计利润 <b className={Number.isSafeInteger(profit)?profit<0?'negative':'good':undefined}>{Number.isSafeInteger(profit)?money(profit,true):'—'}</b></span>:<span>入库后 <b>{validCount?`${stock+count} ${product?.unit||''}`:'—'}</b></span>}
+          {sale&&Number.isSafeInteger(profit)&&amount>0&&<div className="profit-meter">
             <div className="meter-track" aria-hidden="true">
               <i style={{flexGrow:costSum}}/><i style={{flexGrow:extra}}/><i style={{flexGrow:Math.max(0,profit)}}/>
             </div>
@@ -193,7 +210,7 @@ export function EntryForm({book,commit,close,initial}:{initial:EntryOptions}&Pro
             </div>
           </div>}
         </div>}
-        <ErrorText error={oversold?'库存不足，本单最多可售 '+stock+' '+product?.unit:error}/>
+        <ErrorText error={oversold?'库存不足，本单最多可售 '+maxSellable+' '+product?.unit:error}/>
       </div>
       <Footer close={close} disabled={!!oversold} text={old?'保存修改':buy?'确认入库':sale?'确认销售':'保存支出'}/>
     </form>
@@ -208,7 +225,7 @@ export function ProductForm({book,commit,close,stock,cat}:{stock?:Stock,cat?:str
   const [ask,setAsk]=useState(false)
   function save(remove=false){
     try{
-      const item=tidy({...p,price:remove?0:cents(price||'0')})
+      const item=tidy({...p,warning:p.tracked?p.warning:0,price:remove?0:cents(price||'0')})
       const products=stock?remove?book.products.filter(i=>i.id!==p.id):book.products.map(i=>i.id===p.id?item:i):[...book.products,item]
       commit({...book,products},remove?'已删除':stock?'商品已更新':'商品已添加')
     }catch(e){setError(failure(e))}
@@ -217,8 +234,8 @@ export function ProductForm({book,commit,close,stock,cat}:{stock?:Stock,cat?:str
     <form onSubmit={e=>{e.preventDefault();save()}}>
       <div className="modal-body">
         <div className="form-grid">
-          <Field label="项目分类">{used?<input disabled value={catName(book,p.cat)}/>:<Picker label="分类" value={p.cat} onChange={cat=>setP({...p,cat,unit:units[cat]||'件',tracked:cat!=='invoice'})} options={book.categories}/>}</Field>
-          <Field label="库存管理">{used?<input disabled value={p.tracked?'实物商品':'服务项目'}/>:<Picker label="库存管理" value={p.tracked?'yes':'no'} onChange={v=>setP({...p,tracked:v==='yes',unit:v==='yes'?units[p.cat]||'件':'笔'})} options={[{id:'yes',name:'实物商品'},{id:'no',name:'服务项目'}]}/>}</Field>
+          <Field label="项目分类">{used?<input disabled value={catName(book,p.cat)}/>:<Picker label="分类" value={p.cat} onChange={cat=>setP({...p,cat,unit:units[cat]||'件',tracked:cat!=='invoice',warning:cat==='invoice'?0:p.warning})} options={book.categories}/>}</Field>
+          <Field label="库存管理">{used?<input disabled value={p.tracked?'实物商品':'服务项目'}/>:<Picker label="库存管理" value={p.tracked?'yes':'no'} onChange={v=>{const tracked=v==='yes';setP({...p,tracked,unit:tracked?units[p.cat]||'件':'笔',warning:tracked?p.warning:0})}} options={[{id:'yes',name:'实物商品'},{id:'no',name:'服务项目'}]}/>}</Field>
           <ProductFields p={p} change={setP}/>
           <MoneyField label="参考售价" value={price} set={setPrice}/>
           <div className="wide muted">{used?'有流水的商品不可删除。修改名称和规格会同步更新历史单据。':p.tracked?'保存后通过进货入库增加库存。':'服务不跟踪库存，销售时可填写实际成本。'}</div>

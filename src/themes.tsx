@@ -28,7 +28,7 @@ export type BurstEvent={id:number,label:string,tone:'sale'|'buy'|'expense'|'impo
 
 export function HeroCompanion({theme,profit,margin,topProduct,warnings,backupHint,boost,onWarnings,onCopyReport}:{
   theme:Theme,profit:number,margin:string,topProduct:string,warnings:number,backupHint:string,boost:number,
-  onWarnings:()=>void,onCopyReport:()=>void
+  onWarnings:()=>void,onCopyReport:()=>Promise<boolean>|boolean
 }){
   const [copied,setCopied]=useState(false)
   const [hop,setHop]=useState(false)
@@ -39,10 +39,11 @@ export function HeroCompanion({theme,profit,margin,topProduct,warnings,backupHin
     return ()=>clearTimeout(t)
   },[boost])
 
-  function copy(){
-    onCopyReport()
-    setCopied(true)
-    setTimeout(()=>setCopied(false),1800)
+  async function copy(){
+    if(await onCopyReport()){
+      setCopied(true)
+      setTimeout(()=>setCopied(false),1800)
+    }
   }
 
   if(theme==='doodle'){
